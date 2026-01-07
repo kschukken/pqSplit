@@ -1,0 +1,1371 @@
+---
+title: "figure1f_method3.5"
+author: "TD"
+date: "2025-12-04"
+output: pdf_document
+---
+
+###Method 3.5: Klakse's Preferred Method for handling TCGA N/A Values
+
+##This is the final method we are using for handling TCGA N/A values and these are the figures that will be used for the main figures
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+rm(list=ls(all=TRUE))
+
+library(ggplot2)
+library(ggthemes)
+library(reshape2)
+library(tidyr)
+library(tidyverse)
+library(readxl)
+library(ggpubr)
+library("cowplot")
+#library(plyr)
+library('gprofiler2')
+library(xlsx)
+library("readr")
+library("reshape2")
+library(survival)
+library(ggsurvfit)
+library(dplyr)
+library(this.path)
+library(maftools)
+library(tinytex)
+```
+
+# Setting data directories and output files:
+
+```{r}
+##### Set data directory #####
+DATA_DIR <- "~/Desktop/aitken_data"
+
+##### Load datasets #####
+library(readxl)
+##### Set output directories #####
+OUTPUT_DIR <- file.path(DATA_DIR, "outputs")
+PLOTS_DIR  <- file.path(DATA_DIR, "plots")
+
+dir.create(OUTPUT_DIR, showWarnings = FALSE, recursive = TRUE)
+dir.create(PLOTS_DIR, showWarnings = FALSE, recursive = TRUE)
+```
+
+```{r}
+#Plotting theme
+theme_set(theme_tufte(base_size = 6, base_family = "ArialMT"))
+theme_update(text = element_text(size= 6),
+             axis.text = element_text(size =6),
+             axis.line = element_line(linewidth =0.5),
+             axis.ticks = element_line(linewidth = 0.5),
+             axis.ticks.length = unit(.1, "cm"))
+```
+
+# Loading files and datasets for analysis:
+
+```{r}
+#### DEPMAP ####
+# Model.csv
+# Sample info about DepMap cell lines
+# Metadata for all of DepMap’s cancer models/cell lines. A full description of each column is available in the DepMap Release README file.
+# Current DepMap Release data, including CRISPR Screens, PRISM Drug Screens, Copy Number, Mutation, Expression, and Fusions
+# DepMap, Broad (2024). DepMap 24Q2 Public. Figshare+. Dataset. https://doi.org/10.25452/figshare.plus.25880521.v1
+
+# Downloaded November 8, 2024
+# 24Q2
+Cell_Info<- read.csv(file.path(DATA_DIR,"Model.csv"), header=TRUE)
+
+
+# aneuploidy_scores.csv
+# Aneuploidy data per cell line.  Including total aneuploidy score, and cell line mean ploidy and +/- Genome doubling
+# Downloaded November 9, 2023, from DepMap
+# May 2023 data
+Aneuploidy_Scores<- read.csv(file.path(DATA_DIR,"aneuploidy_scores.csv"), header=TRUE)
+
+
+# arm_call_scores.csv
+# Aneuploidy gain/neutral/loss data per chromosoke arm. from DepMap
+# Downloaded November 9, 2023
+# May 2023 data
+Arm_Call_Scores<- read.csv(file.path(DATA_DIR,"arm_call_scores.csv"), header=TRUE)
+
+# CCLE_mutations.csv
+# Gene mutation data from DepMap
+# Downloaded November 9, 2023
+# May 2023 data
+CCLE_Mutations<- read.csv(file.path(DATA_DIR,"CCLE_mutations.csv"), header=TRUE)
+
+
+# CRISPRGeneEffect.csv
+# CRISPR screen data from DepMap
+# Downloaded November 9, 2023
+# May 2023 data
+CRISPR_Gene_Effect<- read.csv(file.path(DATA_DIR,"CRISPRGeneEffect.csv"), header=TRUE)
+
+
+# OmicsExpressionProteinCodingGenesTPMLogp1.csv
+# DepMap RNA expression files
+# DepMap, Broad (2024). DepMap 24Q4 Public. Figshare+. Dataset.
+# downloaded April 9, 2025
+# DepMap Public 24Q4
+DepMap_Expression<- read.csv(file.path(DATA_DIR,"OmicsExpressionProteinCodingGenesTPMLogp1.csv"), header=TRUE)
+
+
+#### Loading TCGA Data ####
+# 1-s2.0-S1535610818301119-mmc2.xlsx
+# TCGA human tumor data, from Alison Taylor et al. (2018) 
+# Genomic and Functional Approaches to Understanding Cancer Aneuploidy. 
+# Volume 33, Issue 4, 9 April 2018, Pages 676-689.e3
+# I removed the top row of Table S2, which was just the name, so the actual column names would be the headers. 
+# Downloaded November 10, 2023
+TCGA_Aneuploidy<- read.csv(file.path(DATA_DIR,"1-s2.0-S1535610818301119-mmc2.csv"), header=TRUE, sep = ";")
+
+
+# TCGA human tumor data, mutational data
+# made by Ryan Hagenson, November 2023
+# Merges TCGA data downloaded November 14, 2023
+#TCGA_Mutation <- read.delim(file.path(DATA_DIR,"TCGA-mutations.tsv"), header=TRUE, sep="\t")
+TCGA_Mutation_TP53 <- read.csv("TCGA_Mutation_TP53.csv", header=TRUE, sep = ",") #I created a new file with TP53 only since the original file was really large
+
+# TCGA human tumor data, patient data
+# made by Ryan Hagenson, November 2023
+# Merges TCGA data downloaded November 14, 2023
+TCGA_Patient <- read.delim(file.path(DATA_DIR,"TCGA-patients.tsv"), header=TRUE, sep="\t")
+
+
+# TCGA human tumor data, Sample data
+# made by Ryan Hagenson, November 2023
+# Merges TCGA data downloaded November 14, 2023
+TCGA_Sample <- read.delim(file.path(DATA_DIR,"TCGA-samples.tsv"), header=TRUE, sep="\t")
+
+
+#### Loading MSK Data ####
+# MET data 25k patient samples, primary and metastatic 
+# Cite cBioPortal
+
+# Cerami et al. The cBio Cancer Genomics Portal: An Open Platform for Exploring Multidimensional Cancer Genomics Data. Cancer Discovery. May 2012 2; 401. PubMed.
+# Gao et al. Integrative analysis of complex cancer genomics and clinical profiles using the cBioPortal. Sci. Signal. 6, pl1 (2013). PubMed.
+# de Bruijn et al. Analysis and Visualization of Longitudinal Genomic and Clinical Data from the AACR Project GENIE Biopharma Collaborative in cBioPortal. Cancer Res (2023). PubMed.
+
+# MSK tumor tissue data 
+# aneuploidy data from Ryan Hagenson from Science paper where he split chromosome aneuploidy by arm 
+MSK_Aneuploidy<- read.csv(file.path(DATA_DIR,"msk_met_2021_scores.csv"))
+
+# MSK tumor tissue data per sample
+MSK_info <- read_tsv(file.path(DATA_DIR,"msk_met_2021_clinical_data.tsv"))
+
+#MSK_Mutation <- read.maf(maf = file.path(DATA_DIR,"data_mutations.txt"))
+MSK_Mutation <- read.maf(maf = "data_mutations.txt")
+#MSK_Mutation <- read_tsv("data_mutations.txt")
+```
+
+
+
+## Loops for counting p-q split for each patient
+
+Starting with DepMap: Now we will divide by total number of chromosomes since there are no N/A values. This will give us PQ_Split_Frequency instead of counts
+
+Writing a loop for trying to calculate the percent of aneuploid chromosomes with pq-split, percent of aneuploid chromosomes with whole arm aneuploidy 
+```{r}
+### DepMap code
+
+#Selecting only the relevant information in a new df for analysis
+DepMap_AC_subset <- subset(Arm_Call_Scores)[,1:40]
+
+#Now removing chromosomes 13, 14, 15, 21, and 22 since they have only one arm
+
+col_to_drop <- c("X13q", "X14q", "X15q", "X21q", "X22q")
+DepMap_AC_subset <- DepMap_AC_subset[, !(names(DepMap_AC_subset) %in% col_to_drop)]
+
+#Loop to create a df with p-q aneuploidy counts (0 means no split and 1 means p-q split)
+
+dfDepMapPqCounts = subset(DepMap_AC_subset)[,1] #this only has Sample IDs initially
+c = 2 
+while (c < ncol(DepMap_AC_subset)) {
+    df1 = DepMap_AC_subset[, c]
+    c = c+1
+    df2 = DepMap_AC_subset[, c]
+    pqcounts <- ifelse(df1 == df2, 0, 1)
+    dfDepMapPqCounts <- cbind(dfDepMapPqCounts, pqcounts)
+    c = c+1
+}
+
+#Renaming columns in dfDepMapPqCounts
+
+dfDepMapPqCounts <- as.data.frame(dfDepMapPqCounts)
+
+colnames(dfDepMapPqCounts) <- c("Sample_ID", "Chr1", "Chr2", "Chr3", "Chr4", "Chr5", "Chr6", "Chr7", "Chr8", "Chr9", "Chr10", "Chr11", "Chr12", "Chr16", "Chr17", "Chr18", "Chr19", "Chr20")
+
+#Converting these columns into numbers since they were characters for some reason
+
+cols_to_convert <- c("Chr1", "Chr2", "Chr3", "Chr4", "Chr5", "Chr6", "Chr7", "Chr8", "Chr9", "Chr10", "Chr11", "Chr12", "Chr16", "Chr17", "Chr18", "Chr19", "Chr20")
+
+dfDepMapPqCounts[cols_to_convert] <- lapply(dfDepMapPqCounts[cols_to_convert], as.numeric)
+
+#Adding a column for Total P-Q Split
+dfDepMapPqCounts$TotalPQ.Split <- rowSums(dfDepMapPqCounts[, -1])
+
+#NEW: Adding a column for PQ_Split_Frequency
+dfDepMapPqCounts$Overall_PQ_Split_Frequency <- dfDepMapPqCounts$TotalPQ.Split/17
+
+#loop for classifying chromosomes as PQ-Split, neutral, or arm-aneuploid
+
+df_for_loop_dep <- merge(dfDepMapPqCounts, DepMap_AC_subset, by.x = "Sample_ID", by.y = "X")
+
+
+start_df = subset(df_for_loop_dep)[,1]
+c = 2
+z = 21 #this is the position for the p arm of chromosome 1
+
+while (c < 19) { #set to 19 since chr20 information is in col18
+    df1 = df_for_loop_dep[, c] #vector of chromosome pq_split (1 for yes 0 for no split)
+    samps_pq = start_df[which(df1==1)] #extracts IDs for samples with pq split
+    samps_nopq = start_df[which(df1!=1)] #extracts IDs for samples with no pq split
+    
+    dfno = df_for_loop_dep[df_for_loop_dep$Sample_ID%in%samps_nopq,] #creating a df with sample_IDs from the no pq split vector
+    dfnocheck = dfno[,c(1,z,z+1)] #new df with a selection of sample_ID, p arm info, and q arm info
+    colnames(dfnocheck)[2:3]=c("p","q") #renaming columns for ease
+    samps_neut = dfnocheck$Sample_ID[dfnocheck$p == dfnocheck$q & dfnocheck$p == 0] #selecting IDs where there is neutral (no change)
+    samps_neut = samps_neut[!is.na(samps_neut)] #making sure none of them are NA
+    samps_whole = dfnocheck$Sample_ID[dfnocheck$p == dfnocheck$q & dfnocheck$p != 0] #selecting IDs where there is whole chromosome aneuploidy 
+    samps_whole = samps_whole[!is.na(samps_whole)]
+    
+    
+    #now adding a new classification column called "class" which adds pq vs neutral vs whole depending on if the sample_ID is in the particular vector
+    df_for_loop_dep$class = ifelse(df_for_loop_dep$Sample_ID%in%samps_pq, "P-Q Split",
+                               ifelse(df_for_loop_dep$Sample_ID%in%samps_neut,"Neutral",
+                                      ifelse(df_for_loop_dep$Sample_ID%in%samps_whole,"Whole Chromosome Aneuploidy",NA)))
+    
+    #renaming this column which is at the END
+    colnames(df_for_loop_dep)[ncol(df_for_loop_dep)]=paste0(colnames(df_for_loop_dep[c]),"_class") 
+    
+    c=c+1
+    z=z+2
+}
+
+
+dfno = NULL #dropping it from the environment
+dfnocheck = NULL #dropping it from the environment
+```
+
+Now trying to calculate the number of neutral and aneuploid chromosomes so I can calculate Percent aneuploid with PQ-Split and Percent aneuploid with whole arm split
+
+```{r}
+#Adding a column for the number of neutral chromosomes
+
+df_for_loop_dep <- df_for_loop_dep %>%
+  rowwise() %>%
+  mutate(Num_of_neutral_chrm = sum(c_across(55:71) == "Neutral", na.rm = TRUE)) %>%
+  ungroup()
+
+#Adding a column for the number of aneuploid chromosomes
+df_for_loop_dep$Num_Aneu_Chrm <- 17 - df_for_loop_dep$Num_of_neutral_chrm 
+
+#Adding a percentage of aneuploid chromosomes with pq-split
+
+df_for_loop_dep$Percent_aneu_PQSplit <- (df_for_loop_dep$TotalPQ.Split/df_for_loop_dep$Num_Aneu_Chrm)*100
+
+df_for_loop_dep$Percent_aneu_arm <- 100 - df_for_loop_dep$Percent_aneu_PQSplit
+```
+
+
+Starting with MSK
+
+```{r}
+### MSK code
+
+#Selecting only the relevant information in a new df for analysis
+MSK_Aneu_subset <- subset(MSK_Aneuploidy)[,c(1, 3:41)]
+
+#Now removing chromosomes 13, 14, 15, 21, and 22 since they have only one arm
+
+MSK_Aneu_subset <- MSK_Aneu_subset[, !(names(MSK_Aneu_subset) %in% col_to_drop)]
+
+#Loop to create a df with p-q aneuploidy counts (0 means no split and 1 means p-q split)
+
+dfMSKPqCounts = subset(MSK_Aneu_subset)[,1] #this only has Sample IDs initially
+c = 2 
+while (c < ncol(MSK_Aneu_subset)) {
+    df1 = MSK_Aneu_subset[, c]
+    c = c+1
+    df2 = MSK_Aneu_subset[, c]
+    pqcounts <- ifelse(df1 == df2, 0, 1)
+    dfMSKPqCounts <- cbind(dfMSKPqCounts, pqcounts)
+    c = c+1
+}
+
+#Renaming columns in dfMSKPqCounts
+
+dfMSKPqCounts <- as.data.frame(dfMSKPqCounts)
+
+colnames(dfMSKPqCounts) <- c("Sample_ID", "Chr1", "Chr2", "Chr3", "Chr4", "Chr5", "Chr6", "Chr7", "Chr8", "Chr9", "Chr10", "Chr11", "Chr12", "Chr16", "Chr17", "Chr18", "Chr19", "Chr20")
+
+#Converting columns into numbers since they were characters for some reason
+
+dfMSKPqCounts[cols_to_convert] <- lapply(dfMSKPqCounts[cols_to_convert], as.numeric)
+
+#Adding a column for Total P-Q Split
+dfMSKPqCounts$TotalPQ.Split <- rowSums(dfMSKPqCounts[, -1])
+
+#NEW: Adding a column for PQ_Split_Frequency
+dfMSKPqCounts$Overall_PQ_Split_Frequency <- dfMSKPqCounts$TotalPQ.Split/17
+
+
+#loop for classifying chromosomes as PQ-Split, neutral, or arm-aneuploid
+
+df_for_loop_msk <- merge(dfMSKPqCounts, MSK_Aneu_subset, by.x = "Sample_ID", by.y = "SAMPLE_ID")
+
+
+start_df = subset(df_for_loop_msk)[,1]
+c = 2
+z = 21 #this is the position for the p arm of chromosome 1
+
+while (c < 19) { #set to 19 since chr20 information is in col18
+    df1 = df_for_loop_msk[, c] #vector of chromosome pq_split (1 for yes 0 for no split)
+    samps_pq = start_df[which(df1==1)] #extracts IDs for samples with pq split
+    samps_nopq = start_df[which(df1!=1)] #extracts IDs for samples with no pq split
+    
+    dfno = df_for_loop_msk[df_for_loop_msk$Sample_ID%in%samps_nopq,] #creating a df with sample_IDs from the no pq split vector
+    dfnocheck = dfno[,c(1,z,z+1)] #new df with a selection of sample_ID, p arm info, and q arm info
+    colnames(dfnocheck)[2:3]=c("p","q") #renaming columns for ease
+    samps_neut = dfnocheck$Sample_ID[dfnocheck$p == dfnocheck$q & dfnocheck$p == 0] #selecting IDs where there is neutral (no change)
+    samps_neut = samps_neut[!is.na(samps_neut)] #making sure none of them are NA
+    samps_whole = dfnocheck$Sample_ID[dfnocheck$p == dfnocheck$q & dfnocheck$p != 0] #selecting IDs where there is whole chromosome aneuploidy 
+    samps_whole = samps_whole[!is.na(samps_whole)]
+    
+    
+    #now adding a new classification column called "class" which adds pq vs neutral vs whole depending on if the sample_ID is in the particular vector
+    df_for_loop_msk$class = ifelse(df_for_loop_msk$Sample_ID%in%samps_pq, "P-Q Split",
+                               ifelse(df_for_loop_msk$Sample_ID%in%samps_neut,"Neutral",
+                                      ifelse(df_for_loop_msk$Sample_ID%in%samps_whole,"Whole Chromosome Aneuploidy",NA)))
+    
+    #renaming this column which is at the END
+    colnames(df_for_loop_msk)[ncol(df_for_loop_msk)]=paste0(colnames(df_for_loop_msk[c]),"_class") 
+    
+    c=c+1
+    z=z+2
+}
+
+
+dfno = NULL #dropping it from the environment
+dfnocheck = NULL #dropping it from the environment
+
+```
+
+Now trying to calculate the number of neutral and aneuploid chromosomes so I can calculate Percent aneuploid with PQ-Split and Percent aneuploid with whole arm split
+
+```{r}
+#Adding a column for the number of neutral chromosomes
+
+df_for_loop_msk <- df_for_loop_msk %>%
+  rowwise() %>%
+  mutate(Num_of_neutral_chrm = sum(c_across(55:71) == "Neutral", na.rm = TRUE)) %>%
+  ungroup()
+
+#Adding a column for the number of aneuploid chromosomes
+df_for_loop_msk$Num_Aneu_Chrm <- 17 - df_for_loop_msk$Num_of_neutral_chrm 
+
+#Adding a percentage of aneuploid chromosomes with pq-split
+
+df_for_loop_msk$Percent_aneu_PQSplit <- (df_for_loop_msk$TotalPQ.Split/df_for_loop_msk$Num_Aneu_Chrm)*100
+
+df_for_loop_msk$Percent_aneu_arm <- 100 - df_for_loop_msk$Percent_aneu_PQSplit
+
+```
+
+
+Starting with TCGA -> issues with TCGA N/A values
+
+Method 3.5: If any arm has a NA value, then ignore the sample by making pq_split_counts = 0. THEN calculate frequency by dividing TotalPQ by the number of chromosomes that DO NOT have N/A values.
+
+```{r}
+### TCGA code: if sample has NA value then ignore (pq split count as 0)
+
+#Selecting only the relevant information in a new df for analysis
+TCGA_aneu_subset <- subset(TCGA_Aneuploidy)[,c(1, 14:52)]
+
+#Now removing chromosomes 13, 14, 15, 21, and 22 since they have only one arm
+
+TCGA_aneu_subset <- TCGA_aneu_subset[, !(names(TCGA_aneu_subset) %in% col_to_drop)]
+
+
+#NEW: Calculate number of chromosomes with NA values for each sample
+
+df_test = subset(TCGA_aneu_subset)[,1]
+c =2
+
+while (c < ncol(TCGA_aneu_subset)) {
+    df1 = TCGA_aneu_subset[, c]
+    c = c+1
+    df2 = TCGA_aneu_subset[, c]
+    num_NA_chr <- case_when(
+  is.na(df1) ~ 0,
+  is.na(df2) ~ 0,
+  TRUE ~ 1 # This is the default case if no other conditions are met
+)
+    df_test <- cbind(df_test, num_NA_chr)
+    c = c+1
+}
+    
+df_test <- as.data.frame(df_test)
+
+colnames(df_test) <- c("Sample_ID", "Chr1", "Chr2", "Chr3", "Chr4", "Chr5", "Chr6", "Chr7", "Chr8", "Chr9", "Chr10", "Chr11", "Chr12", "Chr16", "Chr17", "Chr18", "Chr19", "Chr20")
+df_test[cols_to_convert] <- lapply(df_test[cols_to_convert], as.numeric)
+
+df_test$Non.NA.Chr.num <- rowSums(df_test[, -1])
+df_test <- subset(df_test)[, c("Sample_ID", "Non.NA.Chr.num")]
+
+
+#Loop to create a df with p-q aneuploidy counts (0 means no split and 1 means p-q split)
+
+dfTCGAPqCounts = subset(TCGA_aneu_subset)[,1] #this only has Sample IDs initially
+c = 2 
+
+while (c < ncol(TCGA_aneu_subset)) {
+    df1 = TCGA_aneu_subset[, c]
+    c = c+1
+    df2 = TCGA_aneu_subset[, c]
+    pqcounts <- case_when(
+  is.na(df1) ~ 0,
+  is.na(df2) ~ 0,
+  df1==df2 ~ 0,
+  TRUE ~ 1 # This is the default case if no other conditions are met
+)
+    dfTCGAPqCounts <- cbind(dfTCGAPqCounts, pqcounts)
+    c = c+1
+}
+
+#Renaming columns in dfTCGAPqCounts
+
+dfTCGAPqCounts <- as.data.frame(dfTCGAPqCounts)
+
+colnames(dfTCGAPqCounts) <- c("Sample_ID", "Chr1", "Chr2", "Chr3", "Chr4", "Chr5", "Chr6", "Chr7", "Chr8", "Chr9", "Chr10", "Chr11", "Chr12", "Chr16", "Chr17", "Chr18", "Chr19", "Chr20")
+
+#Converting columns into numbers since they were characters for some reason
+
+dfTCGAPqCounts[cols_to_convert] <- lapply(dfTCGAPqCounts[cols_to_convert], as.numeric)
+
+#Adding a column for Total P-Q Split
+dfTCGAPqCounts$TotalPQ.Split <- rowSums(dfTCGAPqCounts[, -1])
+
+#Merging the two datasets
+dfTCGAPqCounts <- merge(dfTCGAPqCounts, df_test, by = "Sample_ID")
+
+#NEW: Adding a column for PQ_Split_Frequency
+dfTCGAPqCounts$Overall_PQ_Split_Frequency <- dfTCGAPqCounts$TotalPQ.Split/dfTCGAPqCounts$Non.NA.Chr.num
+
+
+df_for_loop_tcga <- merge(dfTCGAPqCounts, TCGA_aneu_subset, by.x = "Sample_ID", by.y = "Sample")
+
+#Now code for loop 
+
+start_df = subset(df_for_loop_tcga)[,1]
+c = 2
+z = 22 #this is the position for the p arm of chromosome 1
+
+while (c < 19) { #set to 19 since chr20 information is in col18
+    df1 = df_for_loop_tcga[, c] #vector of chromosome pq_split (1 for yes 0 for no split)
+    samps_pq = start_df[which(df1==1)] #extracts IDs for samples with pq split
+    samps_nopq = start_df[which(df1!=1)] #extracts IDs for samples with no pq split
+    
+    dfno = df_for_loop_tcga[df_for_loop_tcga$Sample_ID%in%samps_nopq,] #creating a df with sample_IDs from the no pq split vector
+    dfnocheck = dfno[,c(1,z,z+1)] #new df with a selection of sample_ID, p arm info, and q arm info
+    colnames(dfnocheck)[2:3]=c("p","q") #renaming columns for ease
+    samps_neut = dfnocheck$Sample_ID[dfnocheck$p == dfnocheck$q & dfnocheck$p == 0] #selecting IDs where there is neutral (no change)
+    samps_neut = samps_neut[!is.na(samps_neut)] #making sure none of them are NA
+    samps_whole = dfnocheck$Sample_ID[dfnocheck$p == dfnocheck$q & dfnocheck$p != 0] #selecting IDs where there is whole chromosome aneuploidy 
+    samps_whole = samps_whole[!is.na(samps_whole)]
+    
+    
+    #now adding a new classification column called "class" which adds pq vs neutral vs whole depending on if the sample_ID is in the particular vector
+    df_for_loop_tcga$class = ifelse(df_for_loop_tcga$Sample_ID%in%samps_pq, "P-Q Split",
+                               ifelse(df_for_loop_tcga$Sample_ID%in%samps_neut,"Neutral",
+                                      ifelse(df_for_loop_tcga$Sample_ID%in%samps_whole,"Whole Chromosome Aneuploidy",NA)))
+    
+    #renaming this column which is at the END
+    colnames(df_for_loop_tcga)[ncol(df_for_loop_tcga)]=paste0(colnames(df_for_loop_tcga[c]),"_class") 
+    
+    c=c+1
+    z=z+2
+}
+
+
+dfno = NULL #dropping it from the environment
+dfnocheck = NULL #dropping it from the environment    
+
+```
+
+Now trying to calculate the number of neutral and aneuploid chromosomes so I can calculate Percent aneuploid with PQ-Split and Percent aneuploid with whole arm split
+
+```{r}
+#Adding a column for the number of non-NA neutral chromosomes
+
+df_for_loop_tcga <- df_for_loop_tcga %>%
+  rowwise() %>%
+  mutate(Num_of_neutral_chrm = sum(c_across(56:72) == "Neutral", na.rm = TRUE)) %>%
+  ungroup()
+
+#Adding a column for the number of non-NA PQ Split chromosomes
+df_for_loop_tcga <- df_for_loop_tcga %>%
+  rowwise() %>%
+  mutate(Num_of_PQ_chrm = sum(c_across(56:72) == "P-Q Split", na.rm = TRUE)) %>%
+  ungroup()
+
+#Adding a column for the number of non-NA Whole Arm aneu chromosomes
+df_for_loop_tcga <- df_for_loop_tcga %>%
+  rowwise() %>%
+  mutate(Num_of_wholearmaneu_chrm = sum(c_across(56:72) == "Whole Chromosome Aneuploidy", na.rm = TRUE)) %>%
+  ungroup()
+
+
+#Adding a percentage of aneuploid chromosomes with pq-split
+
+df_for_loop_tcga$Percent_aneu_PQSplit <- (df_for_loop_tcga$TotalPQ.Split/(df_for_loop_tcga$Num_of_PQ_chrm + df_for_loop_tcga$Num_of_wholearmaneu_chrm))*100
+
+df_for_loop_tcga$Percent_aneu_arm <- 100 - df_for_loop_tcga$Percent_aneu_PQSplit
+
+```
+
+
+### Primary versus metastasis effect on p-q splitting across the datasets
+
+DepMap 
+
+```{r}
+
+#Merging with Cell_info to include primary versus metastasis label for each and then creating a subset of columns to only include counts, ID, and primary vs metastasis status
+
+cell_info_subset <- Cell_Info[, c("ModelID", "PrimaryOrMetastasis")]
+DepMapPqCounts.PriMet <- merge(df_for_loop_dep, cell_info_subset, by.x = "Sample_ID", by.y = "ModelID")
+
+
+#Selecting rows where the status is either primary or metastasis (removing the empty and unknown rows)
+
+DepMapPqCounts.PriMet <- DepMapPqCounts.PriMet[DepMapPqCounts.PriMet$PrimaryOrMetastasis %in% c("Primary", "Metastatic"), ]
+
+DepMapPqCounts.PriMet$PrimaryOrMetastasis[DepMapPqCounts.PriMet$PrimaryOrMetastasis == "Metastatic"] <- "Metastasis"
+
+
+#code for box plot
+
+DepMapPqCounts.PriMet$PrimaryOrMetastasis <- factor(DepMapPqCounts.PriMet$PrimaryOrMetastasis, levels = c("Primary", "Metastasis"))
+
+fig_DepMap_PriMet_pq <- ggplot(DepMapPqCounts.PriMet,
+                       aes(x = PrimaryOrMetastasis, y = Percent_aneu_PQSplit, fill = PrimaryOrMetastasis)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Percent of Aneuploid Chromosomes with PQ-Split") +
+  xlab("Tumor Status") +
+    ggtitle("DepMap")+
+    stat_compare_means(label = "p.format")+
+  theme_classic()
+
+fig_DepMap_PriMet_pq
+```
+
+Plotting total frequency of PQ-Split
+
+```{r}
+fig_DepMap_PriMet_pq1 <- ggplot(DepMapPqCounts.PriMet,
+                       aes(x = PrimaryOrMetastasis, y = Overall_PQ_Split_Frequency, fill = PrimaryOrMetastasis)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+  xlab("Tumor Status") +
+    ggtitle("DepMap")+
+    stat_compare_means(label = "p.format")+
+  theme_classic()
+
+fig_DepMap_PriMet_pq1
+```
+
+
+
+MSK
+
+```{r}
+
+#Merging with MSK info to include primary versus metastasis label for each and then creating a subset of columns to only include counts, ID, and primary vs metastasis status
+
+MSK_info_subset <- MSK_info[, c("Sample ID", "Sample Type")]
+MSKPqCounts.PriMet <- merge(df_for_loop_msk, MSK_info_subset, by.x = "Sample_ID", by.y = "Sample ID")
+
+
+#Selecting rows where the status is either primary or metastasis (removing the empty and unknown rows)
+
+MSKPqCounts.PriMet <- MSKPqCounts.PriMet[MSKPqCounts.PriMet$`Sample Type` %in% c("Primary", "Metastasis"), ]
+
+#code for box plot
+
+MSKPqCounts.PriMet$`Sample Type` <- factor(MSKPqCounts.PriMet$`Sample Type`, levels = c("Primary", "Metastasis"))
+
+
+fig_MSK_PriMet_pq <- ggplot(MSKPqCounts.PriMet,
+                       aes(x = `Sample Type`, y = Percent_aneu_PQSplit, fill = `Sample Type`)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Percent of Aneuploid Chromosomes with PQ-Split") +
+  xlab("Tumor Status") +
+    ggtitle("MSK")+
+    stat_compare_means(label = "p.format")+
+  theme_classic()
+
+fig_MSK_PriMet_pq
+```
+
+```{r}
+fig_MSK_PriMet_pq1 <- ggplot(MSKPqCounts.PriMet,
+                       aes(x = `Sample Type`, y = Overall_PQ_Split_Frequency, fill = `Sample Type`)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+  xlab("Tumor Status") +
+    ggtitle("MSK")+
+    stat_compare_means(label = "p.format")+
+  theme_classic()
+
+fig_MSK_PriMet_pq1
+```
+
+Now for MSK
+
+New Code: counting primary tumors with as well
+```{r}
+
+MSK_merge_met <- merge(df_for_loop_msk, MSK_info, by.x = "Sample_ID", by.y = "Sample ID")
+MSK_merge_met <- MSK_merge_met[, c("Sample_ID", "Overall_PQ_Split_Frequency", "Sample Type")]
+MSK_merge_met$Overall_PQ_Split_Frequency <- as.numeric(MSK_merge_met$Overall_PQ_Split_Frequency)
+
+samps_mskpri = MSK_info$`Sample ID`[MSK_info$`Sample Type` == "Primary" & MSK_info$`Metastatic patient` == FALSE] 
+samps_mskpri = samps_mskpri[!is.na(samps_mskpri)] #making sure none of them are NA
+
+samps_mskprimet = MSK_info$`Sample ID`[MSK_info$`Sample Type` == "Primary" & MSK_info$`Metastatic patient` == TRUE] 
+samps_mskprimet = samps_mskprimet[!is.na(samps_mskprimet)] #making sure none of them are NA
+
+samps_mskmet = MSK_info$`Sample ID`[MSK_info$`Sample Type` == "Metastasis" & MSK_info$`Metastatic patient` == TRUE] 
+samps_mskmet = samps_mskmet[!is.na(samps_mskmet)] #making sure none of them are NA
+
+
+#now adding a new column called "Tumor_Status" which adds status depending on if the Patient_ID is in the particular vector
+MSK_merge_met$`Tumor Status` = ifelse(MSK_merge_met$Sample_ID%in%samps_mskpri, "Primary",
+                               ifelse(MSK_merge_met$Sample_ID%in%samps_mskprimet,"Pri-Met",
+                                      ifelse(MSK_merge_met$Sample_ID%in%samps_mskmet,"Metastasis", NA)))
+
+#Code for box plot for tumor status
+
+MSK_merge_met$`Tumor Status` <- factor(MSK_merge_met$`Tumor Status`, levels = c("Primary", "Pri-Met", "Metastasis"))
+
+fig_MSK_stage_aneu <- ggplot(MSK_merge_met[!is.na(MSK_merge_met$`Tumor Status`),],
+                       aes(x = `Tumor Status`, y = Overall_PQ_Split_Frequency, fill = `Tumor Status`)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+  xlab("Tumor Status") +
+    ggtitle("MSK")+
+  theme_classic()
+
+fig_MSK_stage_aneu
+
+```
+
+TCGA
+
+```{r}
+
+#Merging with TCGA sample to include primary versus metastasis label for each and then creating a subset of columns to only include counts, ID, and primary vs metastasis status
+
+TCGA_Sample_subset <- TCGA_Sample[, c("SAMPLE_ID", "SAMPLE_TYPE")]
+TCGAPqCounts.PriMet <- merge(df_for_loop_tcga, TCGA_Sample_subset, by.x = "Sample_ID", by.y = "SAMPLE_ID")
+
+#Selecting rows where the status is either primary or metastasis (removing the empty and unknown rows)
+
+TCGAPqCounts.PriMet <- TCGAPqCounts.PriMet[TCGAPqCounts.PriMet$SAMPLE_TYPE %in% c("Primary", "Metastasis"), ]
+
+#code for box plot
+
+TCGAPqCounts.PriMet$SAMPLE_TYPE <- factor(TCGAPqCounts.PriMet$SAMPLE_TYPE, levels = c("Primary", "Metastasis"))
+
+
+fig_TCGA_PriMet_pq <- ggplot(TCGAPqCounts.PriMet,
+                       aes(x = SAMPLE_TYPE, y = Percent_aneu_PQSplit, fill = SAMPLE_TYPE)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Percent of Aneuploid Chromosomes with PQ-Split") +
+  xlab("Tumor Status") +
+    ggtitle("TCGA")+
+                stat_compare_means(label = "p.format")+
+  theme_classic()
+
+fig_TCGA_PriMet_pq
+```
+
+```{r}
+fig_TCGA_PriMet_pq1 <- ggplot(TCGAPqCounts.PriMet,
+                       aes(x = SAMPLE_TYPE, y = Overall_PQ_Split_Frequency, fill = SAMPLE_TYPE)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+  xlab("Tumor Status") +
+    ggtitle("TCGA")+
+                stat_compare_means(label = "p.format")+
+  theme_classic()
+
+fig_TCGA_PriMet_pq1
+```
+
+New code: classifying by tumor stage 
+
+```{r}
+
+TCGA_merge_met <- merge(df_for_loop_tcga, TCGA_Sample, by.x = "Sample_ID", by.y = "SAMPLE_ID")
+TCGA_merge_met <- TCGA_merge_met[, c("Sample_ID", "PATIENT_ID", "Overall_PQ_Split_Frequency", "SAMPLE_TYPE")]
+TCGA_merge_met$Overall_PQ_Split_Frequency <- as.numeric(TCGA_merge_met$Overall_PQ_Split_Frequency)
+
+#merging with TCGA Patient to get information on Tumor Stage
+
+
+samps_stage1 = TCGA_Patient$PATIENT_ID[TCGA_Patient$AJCC_PATHOLOGIC_TUMOR_STAGE %in% c("STAGE I", "STAGE I/II (NOS)", "STAGE IA", "STAGE IB")] 
+samps_stage1 = samps_stage1[!is.na(samps_stage1)] #making sure none of them are NA
+
+samps_stage2 = TCGA_Patient$PATIENT_ID[TCGA_Patient$AJCC_PATHOLOGIC_TUMOR_STAGE %in% c("STAGE II",  "STAGE IIA", "STAGE IIB", "STAGE IIC")] 
+samps_stage2 = samps_stage2[!is.na(samps_stage2)] #making sure none of them are NA
+
+
+samps_stage3 = TCGA_Patient$PATIENT_ID[TCGA_Patient$AJCC_PATHOLOGIC_TUMOR_STAGE %in% c("STAGE III",  "STAGE IIIA", "STAGE IIIB", "STAGE IIIC", "STAGE IIIS")]
+samps_stage3 = samps_stage3[!is.na(samps_stage3)] #making sure none of them are NA
+
+
+samps_stage4 <- TCGA_Patient$PATIENT_ID[TCGA_Patient$AJCC_PATHOLOGIC_TUMOR_STAGE %in% c("STAGE IV",  "STAGE IVA", "STAGE IVB", "STAGE IVC")]
+samps_stage4 = samps_stage4[!is.na(samps_stage4)] #making sure none of them are NA
+
+
+#now adding a new column called "Tumor_Stage" which adds Stage depending on if the Patient_ID is in the particular vector
+TCGA_merge_met$`Tumor Stage` = ifelse(TCGA_merge_met$PATIENT_ID%in%samps_stage1, "Stage I",
+                               ifelse(TCGA_merge_met$PATIENT_ID%in%samps_stage2,"Stage II",
+                                      ifelse(TCGA_merge_met$PATIENT_ID%in%samps_stage3,"Stage III",
+                                             ifelse(TCGA_merge_met$PATIENT_ID%in%samps_stage4,"Stage IV", NA))))
+
+
+#Code for box plot for tumor stage
+
+TCGA_merge_met$`Tumor Stage` <- factor(TCGA_merge_met$`Tumor Stage`, levels = c("Stage I", "Stage II", "Stage III", "Stage IV"))
+
+
+my_comparisons <- list(c("Stage I", "Stage II"), 
+                       c("Stage I", "Stage III"), 
+                       c("Stage I", "Stage IV"), 
+                       c("Stage II", "Stage III"), 
+                       c("Stage II", "Stage IV"), 
+                       c("Stage III", "Stage IV"))
+
+
+fig_TCGA_stage_aneu <- ggplot(TCGA_merge_met[!is.na(TCGA_merge_met$`Tumor Stage`),],
+                       aes(x = `Tumor Stage`, y = Overall_PQ_Split_Frequency, fill = `Tumor Stage`)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+  xlab("Tumor Status") +
+    ggtitle("TCGA")+
+stat_compare_means(comparisons = my_comparisons, method = "wilcox.test", label = "p.format", step.increase = 0.1)+
+    theme_classic()
+
+fig_TCGA_stage_aneu
+
+```
+
+## Trying to see if there's a higher number of NA chromosomes in metastasis
+
+```{r}
+fig_TCGA_PriMet_num <- ggplot(TCGAPqCounts.PriMet,
+                       aes(x = SAMPLE_TYPE, y = Non.NA.Chr.num, fill = SAMPLE_TYPE)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Number of non-NA Chromosomes") +
+  xlab("Tumor Status") +
+    ggtitle("TCGA")+
+                stat_compare_means(label = "p.format")+
+  theme_classic()
+
+fig_TCGA_PriMet_num
+```
+
+
+
+### Primary versus metastasis effect on p-q splitting across the datasets: Merging all three datasets
+
+```{r}
+#Adding a dataset column
+DepMapPqCounts.PriMet$Dataset <- "DepMap"
+MSKPqCounts.PriMet$Dataset <- "MSK"
+TCGAPqCounts.PriMet$Dataset <- "TCGA"
+TCGAPqCounts.PriMet <- subset(TCGAPqCounts.PriMet, select = -c(Non.NA.Chr.num, Num_of_PQ_chrm)) #dropping the number column to make it easier
+
+
+#Renaming for consistency
+
+MSKPqCounts.PriMet <- MSKPqCounts.PriMet %>% rename(PrimaryOrMetastasis = `Sample Type`)
+TCGAPqCounts.PriMet <- TCGAPqCounts.PriMet %>% rename(PrimaryOrMetastasis = SAMPLE_TYPE)
+TCGAPqCounts.PriMet <- TCGAPqCounts.PriMet %>% rename(Num_Aneu_Chrm = Num_of_wholearmaneu_chrm) #renaming it for consistency even though that is not the correct count of total aneuploid chromosomes
+
+#Combining all of the tables together
+
+total_pq_primet_counts1 <- rbind(DepMapPqCounts.PriMet, MSKPqCounts.PriMet)
+total_pq_primet_counts <- rbind(total_pq_primet_counts1, TCGAPqCounts.PriMet)
+
+
+#code for box plot
+
+total_pq_primet_counts$PrimaryOrMetastasis <- factor(total_pq_primet_counts$PrimaryOrMetastasis, levels = c("Primary", "Metastasis"))
+
+
+fig_total_PriMet_pq <- ggplot(total_pq_primet_counts, aes(x = Dataset, y = Overall_PQ_Split_Frequency, fill = PrimaryOrMetastasis)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+      facet_wrap(~ Dataset, scales = "free_x") +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+    stat_compare_means(label = "p.format")+
+  xlab("Tumor Status") +
+                    ggtitle("Effect of Metastasis Status on P-Q Arm Split Aneuploidy")+
+
+  theme_classic()
+
+fig_total_PriMet_pq
+
+```
+#Making a separate figure with only DepMap and MSK for the rotation talk
+```{r}
+total_pq_primet_counts1$Dataset <- factor(total_pq_primet_counts1$Dataset, levels = c("MSK", "DepMap"))
+
+ggplot(total_pq_primet_counts1, aes(x = Dataset, y = Overall_PQ_Split_Frequency, fill = PrimaryOrMetastasis)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+      facet_wrap(~ Dataset, scales = "free_x") +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+    stat_compare_means(label = "p.format")+
+  xlab("Tumor Status") +
+                    ggtitle("Effect of Metastasis Status on P-Q Arm Split Aneuploidy")+
+
+  theme_classic()
+```
+
+### Same plot but violin plot
+```{r}
+#code for box plot
+
+fig_total_PriMet_pq_violin <- ggplot(total_pq_primet_counts,
+                       aes(x = Dataset, y = Overall_PQ_Split_Frequency, fill = PrimaryOrMetastasis)) +
+      geom_violin(trim=FALSE) +
+      facet_wrap(~ Dataset, scales = "free_x") +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+    stat_compare_means(label = "p.format")+
+  xlab("Tumor Status") +
+                    ggtitle("Effect of Metastasis Status on P-Q Arm Split Aneuploidy")+
+
+  theme_classic()
+
+fig_total_PriMet_pq_violin
+
+```
+
+
+```{r}
+#Calculating the mean to make a barplot
+
+sub_total_pq_primet_counts <- total_pq_primet_counts[, c("Sample_ID", "Overall_PQ_Split_Frequency", "PrimaryOrMetastasis", "Dataset")]
+
+total_pq_primet_counts_mean = sub_total_pq_primet_counts %>%
+  group_by(Dataset, PrimaryOrMetastasis) %>%
+  summarise(mean = mean(Overall_PQ_Split_Frequency, na.rm = TRUE), sd = sd(Overall_PQ_Split_Frequency, na.rm = TRUE))
+
+#code for the bar plot
+
+fig_total_PriMet_pq_mean <- ggplot(total_pq_primet_counts_mean, aes(x= Dataset, y=mean, fill= PrimaryOrMetastasis)) +
+  geom_bar(position = "dodge", stat = "identity") +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+  xlab("Tumor Status") +
+  scale_x_discrete(guide = guide_axis(angle = 45)) +
+            ggtitle("Effect of Metastasis Status on P-Q Arm Split Aneuploidy (Mean)")+
+  theme_classic()
+
+fig_total_PriMet_pq_mean
+
+#will have to do chi-squared or fisher test for this data
+```
+Combining all 3 datasets with the new tumor status groups
+
+```{r}
+DepMap_df <- DepMapPqCounts.PriMet |>
+  dplyr::mutate(
+    Group = PrimaryOrMetastasis,
+    Dataset = "DepMap"
+  ) |>
+  dplyr::select(Group, Overall_PQ_Split_Frequency, Dataset)
+
+MSK_df <- MSK_merge_met[!is.na(MSK_merge_met$`Tumor Status`), ] |>
+  dplyr::mutate(
+    Group = `Tumor Status`,
+    Dataset = "MSK"
+  ) |>
+  dplyr::select(Group, Overall_PQ_Split_Frequency, Dataset)
+
+TCGA_df <- TCGA_merge_met[!is.na(TCGA_merge_met$`Tumor Stage`), ] |>
+  dplyr::mutate(
+    Group = `Tumor Stage`,
+    Dataset = "TCGA"
+  ) |>
+  dplyr::select(Group, Overall_PQ_Split_Frequency, Dataset)
+
+combined_df <- dplyr::bind_rows(DepMap_df, MSK_df, TCGA_df)
+
+ggplot(combined_df,
+       aes(x = Group,
+           y = Overall_PQ_Split_Frequency,
+           fill = Group)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  facet_wrap(~ Dataset, scales = "free_x") +
+    facet_wrap(~ Dataset, scales = "free_x", nrow = 1)+
+    ylab("Frequency of Chromosomes with PQ-Split") +
+  xlab("Tumor Status") +
+  theme_classic()
+
+ggsave("boxplot.png", width = 10, height = 4, dpi = 300)
+```
+
+### TP53 Mutation effect on p-q splitting across the datasets
+
+DepMap 
+
+```{r}
+
+ignoreMutations <- c("Silent", "Intron", "5'UTR", "3'Flank", "5'Flank", "3'UTR", "IGR", "RNA")
+
+
+CCLE_Mutations_subset <- CCLE_Mutations[,c(1,8,16,20)]
+CCLE_Mutations_subset <- subset(CCLE_Mutations_subset, !(Variant_Classification %in% ignoreMutations)) # only look at mutations that NOT silent mutations or 5;UTR etc. mutations
+CCLE_Mutations_subset<- subset(CCLE_Mutations_subset, DepMap_ID %in% Arm_Call_Scores$X) # only look at cells with chromosome arm data
+
+
+#Merging with CCLE mutation subset to include TP53 WT vs mutant for each and then creating a subset of columns to only include counts, ID, and TP53 status
+
+DepMap.PqCounts.TP53 <- merge(df_for_loop_dep, CCLE_Mutations_subset, by.x = "Sample_ID", by.y = "DepMap_ID")
+DepMap.PqCounts.TP53 <- DepMap.PqCounts.TP53[DepMap.PqCounts.TP53$Hugo_Symbol == "TP53",]
+
+
+#Changing Deleterious = True to TP53 Mut and Selecting a subset of columns
+
+DepMap.PqCounts.TP53$isDeleterious[DepMap.PqCounts.TP53$isDeleterious == "True"] <- "TP53Mut"
+DepMap.PqCounts.TP53$isDeleterious[DepMap.PqCounts.TP53$isDeleterious == "False"] <- "TP53WT"
+
+cols_to_select <- c("Sample_ID", "Chr1", "Chr2", "Chr3", "Chr4", "Chr5", "Chr6", "Chr7", "Chr8", "Chr9", "Chr10", "Chr11", "Chr12", "Chr16", "Chr17", "Chr18", "Chr19", "Chr20", "TotalPQ.Split", "Percent_aneu_PQSplit", "Overall_PQ_Split_Frequency", "isDeleterious")
+
+DepMap.PqCounts.TP53 <- DepMap.PqCounts.TP53[, cols_to_select]
+
+colnames(DepMap.PqCounts.TP53)[colnames(DepMap.PqCounts.TP53) == "isDeleterious"] <- "TP53_Status"
+
+
+#code for box plot
+
+DepMap.PqCounts.TP53$TP53_Status <- factor(DepMap.PqCounts.TP53$TP53_Status, levels = c("TP53WT", "TP53Mut"))
+
+fig_DepMap_tp53_pq <- ggplot(DepMap.PqCounts.TP53,
+                       aes(x = TP53_Status, y = Percent_aneu_PQSplit, fill = TP53_Status)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Percent of Aneuploid Chromosomes with PQ-Split") +
+  xlab("TP53 Mutation Status") +
+    ggtitle("DepMap")+
+  theme_classic()
+
+fig_DepMap_tp53_pq
+```
+
+```{r}
+fig_DepMap_tp53_pq1 <- ggplot(DepMap.PqCounts.TP53,
+                       aes(x = TP53_Status, y = Overall_PQ_Split_Frequency, fill = TP53_Status)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+  xlab("TP53 Mutation Status") +
+    stat_compare_means(label = "p.format")+
+    ggtitle("DepMap")+
+  theme_classic()
+
+fig_DepMap_tp53_pq1
+```
+
+
+Now for MSK 
+
+```{r}
+
+#Merging with MSK Mutation subset to include TP53 WT vs mutant for each
+
+MSK_Mutation_subset <- subset(MSK_Mutation@data, Hugo_Symbol == "TP53")
+MSK_Mutation_subset <- subset(MSK_Mutation_subset, !(Variant_Classification %in% ignoreMutations)) # only look at mutations that NOT silent mutations or 5;UTR etc. mutations
+
+MSK.tp53.classif <- ifelse(MSK_info$`Sample ID` %in% MSK_Mutation_subset$Tumor_Sample_Barcode, "TP53Mut", "TP53WT")
+
+MSK_info_modified <- MSK_info
+MSK_info_modified$TP53_Status <- MSK.tp53.classif
+
+MSK_info_modified <- MSK_info_modified[, c("Sample ID", "TP53_Status")]
+colnames(MSK_info_modified) <- c("Sample_ID", "TP53_Status")
+
+
+#Merging with dfMSKPqCounts to include all of the information
+
+MSKPqCounts.TP53 <- merge(df_for_loop_msk, MSK_info_modified, by = "Sample_ID")
+
+
+#code for box plot
+
+MSKPqCounts.TP53$TP53_Status <- factor(MSKPqCounts.TP53$TP53_Status, levels = c("TP53WT", "TP53Mut"))
+
+fig_MSK_tp53_pq <- ggplot(MSKPqCounts.TP53,
+                       aes(x = TP53_Status, y = Percent_aneu_PQSplit, fill = TP53_Status)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Percent of Aneuploid Chromosomes with PQ-Split") +
+  xlab("TP53 Mutation Status") +
+    ggtitle("MSK")+
+  theme_classic()
+
+fig_MSK_tp53_pq
+```
+
+```{r}
+fig_MSK_tp53_pq1 <- ggplot(MSKPqCounts.TP53,
+                       aes(x = TP53_Status, y = Overall_PQ_Split_Frequency, fill = TP53_Status)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+  xlab("TP53 Mutation Status") +
+    stat_compare_means(label = "p.format")+
+    ggtitle("MSK")+
+  theme_classic()
+
+fig_MSK_tp53_pq1
+```
+
+Now for TCGA:
+
+```{r}
+
+#Merging with TCGA Mutation subset to include TP53 WT vs mutant for each
+
+TCGA_Mutation_subset <- subset(TCGA_Mutation_TP53, Hugo_Symbol == "TP53")
+TCGA_Mutation_subset <- subset(TCGA_Mutation_subset, !(Variant_Classification %in% ignoreMutations)) # only look at mutations that NOT silent mutations or 5;UTR etc. mutations
+
+TCGA.tp53.classif <- ifelse(TCGA_Sample$SAMPLE_ID %in% TCGA_Mutation_subset$Tumor_Sample_Barcode, "TP53Mut", "TP53WT")
+
+TCGA_Sample_modified <- TCGA_Sample
+TCGA_Sample_modified$TP53_Status <- TCGA.tp53.classif
+
+TCGA_Sample_modified <- TCGA_Sample_modified[, c("SAMPLE_ID", "TP53_Status")]
+colnames(TCGA_Sample_modified) <- c("Sample_ID", "TP53_Status")
+
+
+#Merging with dfTCGAPqCounts to include all of the information
+
+TCGAPqCounts.TP53 <- merge(df_for_loop_tcga, TCGA_Sample_modified, by = "Sample_ID")
+
+
+#code for box plot
+
+TCGAPqCounts.TP53$TP53_Status <- factor(TCGAPqCounts.TP53$TP53_Status, levels = c("TP53WT", "TP53Mut"))
+
+fig_TCGA_tp53_pq <- ggplot(TCGAPqCounts.TP53,
+                       aes(x = TP53_Status, y = Percent_aneu_PQSplit, fill = TP53_Status)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Percent of Aneuploid Chromosomes with PQ-Split") +
+  xlab("TP53 Mutation Status") +
+    ggtitle("TCGA")+
+    stat_compare_means(label = "p.format")+
+  theme_classic()
+
+fig_TCGA_tp53_pq
+```
+
+```{r}
+fig_TCGA_tp53_pq1 <- ggplot(TCGAPqCounts.TP53,
+                       aes(x = TP53_Status, y = Overall_PQ_Split_Frequency, fill = TP53_Status)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+  xlab("TP53 Mutation Status") +
+    ggtitle("TCGA")+
+    stat_compare_means(label = "p.format")+
+  theme_classic()
+
+fig_TCGA_tp53_pq1
+```
+
+
+### TP53 Mutation effect on p-q splitting across the datasets: Merging all three datasets
+
+```{r}
+#Adding a dataset column
+DepMap.PqCounts.TP53$Dataset <- "DepMap"
+MSKPqCounts.TP53$Dataset <- "MSK"
+TCGAPqCounts.TP53$Dataset <- "TCGA"
+
+
+cols_to_select2 <- c("Sample_ID", "Chr1", "Chr2", "Chr3", "Chr4", "Chr5", "Chr6", "Chr7", "Chr8", "Chr9", "Chr10", "Chr11", "Chr12", "Chr16", "Chr17", "Chr18", "Chr19", "Chr20", "TotalPQ.Split", "Percent_aneu_PQSplit", "Overall_PQ_Split_Frequency", "TP53_Status", "Dataset")
+
+TCGAPqCounts.TP53 <- subset(TCGAPqCounts.TP53, select = cols_to_select2)
+MSKPqCounts.TP53 <- subset(MSKPqCounts.TP53, select = cols_to_select2)
+
+
+#Combining all of the tables together
+
+total_pq_tp53_counts1 <- rbind(DepMap.PqCounts.TP53, MSKPqCounts.TP53)
+total_pq_tp53_counts <- rbind(total_pq_tp53_counts1, TCGAPqCounts.TP53)
+
+
+#code for box plot
+
+total_pq_tp53_counts$TP53_Status <- factor(total_pq_tp53_counts$TP53_Status, levels = c("TP53WT", "TP53Mut"))
+
+
+fig_total_tp53_pq <- ggplot(total_pq_tp53_counts,
+                       aes(x = Dataset, y = Percent_aneu_PQSplit, fill = TP53_Status)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+      facet_wrap(~ Dataset, scales = "free_x") +
+  ylab("Percent of Aneuploid Chromosomes with PQ-Split") +
+    stat_compare_means(label = "p.format")+
+  xlab("TP53 Mutation Status") +
+                    ggtitle("Effect of TP53 Mutation Status on P-Q Arm Split Aneuploidy")+
+
+  theme_classic()
+
+fig_total_tp53_pq
+
+```
+
+```{r}
+total_pq_tp53_counts$Dataset <- factor(total_pq_tp53_counts$Dataset, levels = c("MSK", "TCGA", "DepMap"))
+
+fig_total_tp53_pq1 <- ggplot(total_pq_tp53_counts,
+                       aes(x = Dataset, y = Overall_PQ_Split_Frequency, fill = TP53_Status)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+      facet_wrap(~ Dataset, scales = "free_x") +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+    stat_compare_means(label = "p.format")+
+  xlab("TP53 Mutation Status") +
+                    ggtitle("Effect of TP53 Mutation Status on P-Q Arm Splitting")+
+
+  theme_classic()
+
+fig_total_tp53_pq1
+```
+
+
+### Same plot but violin plot
+```{r}
+#code for box plot
+
+fig_total_tp53_pq_violin <- ggplot(total_pq_tp53_counts,
+                       aes(x = Dataset, y = Overall_PQ_Split_Frequency, fill = TP53_Status)) +
+      geom_violin(trim=FALSE) +
+      facet_wrap(~ Dataset, scales = "free_x") +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+    stat_compare_means(label = "p.format")+
+  xlab("TP53 Mutation Status") +
+                    ggtitle("Effect of TP53 Mutation Status on P-Q Arm Split Aneuploidy")+
+
+  theme_classic()
+
+fig_total_tp53_pq_violin
+
+```
+
+```{r}
+#Calculating the mean to make a barplot
+
+sub_total_tp53_counts <- total_pq_tp53_counts[, c("Sample_ID", "Overall_PQ_Split_Frequency", "TP53_Status", "Dataset")]
+
+total_pq_tp53_counts_mean = sub_total_tp53_counts %>%
+  group_by(Dataset, TP53_Status) %>%
+  summarise(mean = mean(Overall_PQ_Split_Frequency, na.rm = TRUE), sd = sd(Overall_PQ_Split_Frequency, na.rm = TRUE))
+
+
+#code for the bar plot
+
+fig_total_tp53_pq_mean <- ggplot(total_pq_tp53_counts_mean, aes(x= Dataset, y=mean, fill= TP53_Status))+
+  geom_bar(position = "dodge", stat = "identity") +
+  ylab("Avg. Frequency of Chromosomes with PQ-Split") +
+  xlab("TP53 Mutation Status") +
+  scale_x_discrete(guide = guide_axis(angle = 45)) +
+            ggtitle("Effect of TP53 Mutation Status on P-Q Arm Split Aneuploidy (Mean)")+
+  theme_classic()
+
+fig_total_tp53_pq_mean
+
+#will have to do chi-squared or fisher test for this data
+```
+
+
+### Genome Doubling effect on p-q split aneuploidy across TCGA and DepMap
+
+TCGA
+
+```{r}
+
+TCGA_doub_aneu_sub <- TCGA_Aneuploidy[, c("Sample", "Genome_doublings")]
+
+TCGA_doub_aneu_sub$`Genome Doubling Status` <- ifelse(TCGA_doub_aneu_sub$Genome_doublings == 0, "No Doubling", "Genome Doubling")
+
+colnames(TCGA_doub_aneu_sub) <- c("Sample_ID", "Genome.doublings", "Genome Doubling Status")
+
+
+#Merging with dfTCGAPqCounts to include counts, ID, and gd status status
+
+TCGAPqCounts.GD <- merge(df_for_loop_tcga, TCGA_doub_aneu_sub, by = "Sample_ID")
+
+#code for box plot
+
+TCGAPqCounts.GD$`Genome Doubling Status` <- factor(TCGAPqCounts.GD$`Genome Doubling Status`, levels = c("No Doubling", "Genome Doubling"))
+
+fig_TCGA_gd_pq <- ggplot(TCGAPqCounts.GD,
+                       aes(x = `Genome Doubling Status`, y = Percent_aneu_PQSplit, fill = `Genome Doubling Status`)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Percent of Aneuploid Chromosomes with PQ-Split") +
+  xlab("Genome Doubling Status") +
+    ggtitle("TCGA Genome Doubling")+
+        stat_compare_means(label = "p.format")+
+  theme_classic()
+
+fig_TCGA_gd_pq
+
+```
+
+```{r}
+fig_TCGA_gd_pq1 <- ggplot(TCGAPqCounts.GD,
+                       aes(x = `Genome Doubling Status`, y = Overall_PQ_Split_Frequency, fill = `Genome Doubling Status`)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+  xlab("Genome Doubling Status") +
+    ggtitle("TCGA Genome Doubling")+
+        stat_compare_means(label = "p.format")+
+  theme_classic()
+
+fig_TCGA_gd_pq1
+```
+
+
+Now for DepMap
+
+```{r}
+    
+DepMap_doub_aneu <- Aneuploidy_Scores[, c("DepMap_ID", "Genome.doublings")]
+DepMap_doub_aneu$`Genome Doubling Status` <- ifelse(DepMap_doub_aneu$Genome.doublings == 0, "No Doubling", "Genome Doubling")
+
+colnames(DepMap_doub_aneu) <- c("Sample_ID", "Genome.doublings", "Genome Doubling Status")
+
+
+#Merging with dfDepMapPqCounts to include counts, ID, and gd status status
+
+DepMapPqCounts.GD <- merge(df_for_loop_dep, DepMap_doub_aneu, by = "Sample_ID")
+
+
+#code for box plot
+
+DepMapPqCounts.GD$`Genome Doubling Status` <- factor(DepMapPqCounts.GD$`Genome Doubling Status`, levels = c("No Doubling", "Genome Doubling"))
+
+fig_DepMap_gd_pq <- ggplot(DepMapPqCounts.GD,
+                       aes(x = `Genome Doubling Status`, y = Percent_aneu_PQSplit, fill = `Genome Doubling Status`)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Percent of Aneuploid Chromosomes with PQ-Split") +
+  xlab("Genome Doubling Status") +
+                  ggtitle("DepMap Genome Doubling")+
+  theme_classic()
+
+fig_DepMap_gd_pq
+    
+```
+
+```{r}
+fig_DepMap_gd_pq1 <- ggplot(DepMapPqCounts.GD,
+                       aes(x = `Genome Doubling Status`, y = Overall_PQ_Split_Frequency, fill = `Genome Doubling Status`)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+  xlab("Genome Doubling Status") +
+                  ggtitle("DepMap Genome Doubling")+
+  theme_classic()
+
+fig_DepMap_gd_pq1
+
+```
+
+
+### Merging them all together to study Genome Doubling effect on P-Q Split Aneuploidy
+
+```{r}
+
+DepMapPqCounts.GD$Dataset <- "DepMap"
+TCGAPqCounts.GD$Dataset <- "TCGA"
+TCGAPqCounts.GD <- subset(TCGAPqCounts.GD, select = -c(Non.NA.Chr.num, Num_of_PQ_chrm)) #dropping the number column to make it easier
+TCGAPqCounts.GD <- TCGAPqCounts.GD %>% rename(Num_Aneu_Chrm = Num_of_wholearmaneu_chrm) #renaming it for consistency even though that is not the correct count of total aneuploid chromosomes
+
+
+#Merging both datasets
+    
+total_pq_gd_counts <- rbind(DepMapPqCounts.GD, TCGAPqCounts.GD)
+
+#code for box plot
+
+total_pq_gd_counts$`Genome Doubling Status` <- factor(total_pq_gd_counts$`Genome Doubling Status`, levels = c("No Doubling", "Genome Doubling"))
+
+
+fig_total_gd_pq <- ggplot(total_pq_gd_counts,
+                       aes(x = Dataset, y = Percent_aneu_PQSplit, fill = `Genome Doubling Status`)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+      facet_wrap(~ Dataset, scales = "free_x") +
+  ylab("Percent of Aneuploid Chromosomes with PQ-Split") +
+    stat_compare_means(label = "p.format")+
+  xlab("Genome Doubling Status") +  
+    ggtitle("Effect of Genome Doubling on P-Q Arm Split Aneuploidy")+
+  theme_classic()
+
+fig_total_gd_pq
+```
+
+```{r}
+total_pq_gd_counts$Dataset <- factor(total_pq_gd_counts$Dataset, levels = c("TCGA", "DepMap"))
+
+fig_total_gd_pq1 <- ggplot(total_pq_gd_counts,
+                       aes(x = Dataset, y = Overall_PQ_Split_Frequency, fill = `Genome Doubling Status`)) +
+  geom_boxplot(alpha = 0.7, outlier.shape = NA) +
+      facet_wrap(~ Dataset, scales = "free_x") +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+    stat_compare_means(label = "p.format")+
+  xlab("Genome Doubling Status") +  
+    ggtitle("Effect of Genome Doubling on P-Q Arm Split Aneuploidy")+
+  theme_classic()
+
+fig_total_gd_pq1
+```
+
+### Same plot but violin plot
+```{r}
+#code for violin plot
+
+fig_total_gd_pq_violin <- ggplot(total_pq_gd_counts,
+                       aes(x = Dataset, y = Overall_PQ_Split_Frequency, fill = `Genome Doubling Status`)) +
+      geom_violin(trim=FALSE) +
+      facet_wrap(~ Dataset, scales = "free_x") +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+    stat_compare_means(label = "p.format")+
+  xlab("Genome Doubling Status") +  
+    ggtitle("Effect of Genome Doubling on P-Q Arm Split Aneuploidy")+
+  theme_classic()
+
+fig_total_gd_pq_violin
+
+```
+
+## Calculating the mean to make a barplot
+
+```{r}
+#Calculating the mean to make a barplot
+total_pq_gd_counts_mean =total_pq_gd_counts%>%group_by(Dataset, `Genome Doubling Status`)%>%
+    summarise(mean = mean(Overall_PQ_Split_Frequency, na.rm = TRUE), sd = sd(Overall_PQ_Split_Frequency, na.rm = TRUE))
+
+#code for the bar plot
+
+fig_total_gd_pq_mean <- ggplot(total_pq_gd_counts_mean, aes(x= Dataset, y=mean, fill= `Genome Doubling Status`)) +
+  geom_bar(position = "dodge", stat = "identity") +
+  ylab("Frequency of Chromosomes with PQ-Split") +
+  xlab("Genome Doubling Status") +
+  scale_x_discrete(guide = guide_axis(angle = 45)) +
+    ggtitle("Effect of Genome Doubling on P-Q Arm Split Aneuploidy (Mean)")+
+  theme_classic()
+
+fig_total_gd_pq_mean
+
+#will have to do chi-squared or fisher test for this data
+```
+

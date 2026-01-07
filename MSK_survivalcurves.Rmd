@@ -1,0 +1,903 @@
+---
+title: "MSK_survival"
+author: "TD"
+date: "2025-12-09"
+output: html_document
+---
+
+### Survival Analayses for the MSK dataset
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+rm(list=ls(all=TRUE))
+
+library(ggplot2)
+library(ggthemes)
+library(reshape2)
+library(tidyr)
+library(tidyverse)
+library(readxl)
+library(ggpubr)
+library("cowplot")
+#library(plyr)
+library('gprofiler2')
+library(xlsx)
+library("readr")
+library("reshape2")
+library(survival)
+library(ggsurvfit)
+library(dplyr)
+library(this.path)
+library(maftools)
+library(tinytex)
+library(survminer)
+```
+
+# Setting data directories and output files:
+
+```{r}
+##### Set data directory #####
+DATA_DIR <- "~/Desktop/aitken_data"
+
+##### Load datasets #####
+library(readxl)
+##### Set output directories #####
+OUTPUT_DIR <- file.path(DATA_DIR, "outputs")
+PLOTS_DIR  <- file.path(DATA_DIR, "plots")
+
+dir.create(OUTPUT_DIR, showWarnings = FALSE, recursive = TRUE)
+dir.create(PLOTS_DIR, showWarnings = FALSE, recursive = TRUE)
+```
+
+```{r}
+#Plotting theme
+theme_set(theme_tufte(base_size = 6, base_family = "ArialMT"))
+theme_update(text = element_text(size= 6),
+             axis.text = element_text(size =6),
+             axis.line = element_line(linewidth =0.5),
+             axis.ticks = element_line(linewidth = 0.5),
+             axis.ticks.length = unit(.1, "cm"))
+```
+
+#### Loading MSK Data ####
+```{r}
+# MET data 25k patient samples, primary and metastatic 
+# Cite cBioPortal
+
+# Cerami et al. The cBio Cancer Genomics Portal: An Open Platform for Exploring Multidimensional Cancer Genomics Data. Cancer Discovery. May 2012 2; 401. PubMed.
+# Gao et al. Integrative analysis of complex cancer genomics and clinical profiles using the cBioPortal. Sci. Signal. 6, pl1 (2013). PubMed.
+# de Bruijn et al. Analysis and Visualization of Longitudinal Genomic and Clinical Data from the AACR Project GENIE Biopharma Collaborative in cBioPortal. Cancer Res (2023). PubMed.
+
+# MSK tumor tissue data 
+# aneuploidy data from Ryan Hagenson from Science paper where he split chromosome aneuploidy by arm 
+MSK_Aneuploidy<- read.csv(file.path(DATA_DIR,"msk_met_2021_scores.csv"))
+
+# MSK tumor tissue data per sample
+MSK_info <- read_tsv(file.path(DATA_DIR,"msk_met_2021_clinical_data.tsv"))
+
+#MSK_Mutation <- read.maf(maf = file.path(DATA_DIR,"data_mutations.txt"))
+MSK_Mutation <- read.maf(maf = "data_mutations.txt")
+#MSK_Mutation <- read_tsv("data_mutations.txt")
+```
+
+## Loops for counting p-q split for each patient
+
+For MSK: We will divide by total number of chromosomes since there are no N/A values. This will give us PQ_Split_Frequency instead of counts
+
+```{r}
+### MSK code
+
+#Selecting only the relevant information in a new df for analysis
+MSK_Aneu_subset <- subset(MSK_Aneuploidy)[,c(1, 3:41)]
+
+#Now removing chromosomes 13, 14, 15, 21, and 22 since they have only one arm
+col_to_drop <- c("X13q", "X14q", "X15q", "X21q", "X22q")
+MSK_Aneu_subset <- MSK_Aneu_subset[, !(names(MSK_Aneu_subset) %in% col_to_drop)]
+
+#Loop to create a df with p-q aneuploidy counts (0 means no split and 1 means p-q split)
+
+dfMSKPqCounts = subset(MSK_Aneu_subset)[,1] #this only has Sample IDs initially
+c = 2 
+while (c < ncol(MSK_Aneu_subset)) {
+    df1 = MSK_Aneu_subset[, c]
+    c = c+1
+    df2 = MSK_Aneu_subset[, c]
+    pqcounts <- ifelse(df1 == df2, 0, 1)
+    dfMSKPqCounts <- cbind(dfMSKPqCounts, pqcounts)
+    c = c+1
+}
+
+#Renaming columns in dfMSKPqCounts
+
+dfMSKPqCounts <- as.data.frame(dfMSKPqCounts)
+
+colnames(dfMSKPqCounts) <- c("Sample_ID", "Chr1", "Chr2", "Chr3", "Chr4", "Chr5", "Chr6", "Chr7", "Chr8", "Chr9", "Chr10", "Chr11", "Chr12", "Chr16", "Chr17", "Chr18", "Chr19", "Chr20")
+
+#Converting columns into numbers since they were characters for some reason
+
+cols_to_convert <- c("Chr1", "Chr2", "Chr3", "Chr4", "Chr5", "Chr6", "Chr7", "Chr8", "Chr9", "Chr10", "Chr11", "Chr12", "Chr16", "Chr17", "Chr18", "Chr19", "Chr20")
+dfMSKPqCounts[cols_to_convert] <- lapply(dfMSKPqCounts[cols_to_convert], as.numeric)
+
+#Adding a column for Total P-Q Split
+dfMSKPqCounts$TotalPQ.Split <- rowSums(dfMSKPqCounts[, -1])
+
+#NEW: Adding a column for PQ_Split_Frequency
+dfMSKPqCounts$PQ_Split_Frequency <- dfMSKPqCounts$TotalPQ.Split/17
+
+```
+
+
+## Merging counts table with MSK_info and then only selecting primary samples
+
+```{r}
+
+#Merging with MSK sample to include primary versus metastasis label, cancer type, overall survival time and status, as well as age at surgical procedure and sex of patient
+
+MSK_info_sub <- MSK_info[, c("Sample ID", "Cancer Type", "Overall Survival (Months)", "Overall Survival Status", "Sample Type", "Age at Surgical Procedure", "Sex")]
+MSKPqCounts.PriMet <- merge(dfMSKPqCounts, MSK_info_sub, by.x = "Sample_ID", by.y = "Sample ID")
+
+
+#SELECTING PRIMARY SAMPLES ONLY
+MSKPqCounts.Pri <- MSKPqCounts.PriMet[MSKPqCounts.PriMet$`Sample Type` =="Primary", ]
+
+
+#Separating the Overall survival status Column to a Censor and OS_Status column
+
+MSKPqCounts.Survival <- MSKPqCounts.Pri %>%
+      separate(col = `Overall Survival Status`, into = c("OS_Censor", "OS_Status"), sep = ":")
+
+MSKPqCounts.Survival$OS_Censor <- as.numeric(MSKPqCounts.Survival$OS_Censor)
+
+#Renaming Overall Survival (Months) to OS_Months for ease
+
+names(MSKPqCounts.Survival)[names(MSKPqCounts.Survival) == "Overall Survival (Months)"] <- "OS_Months"
+
+```
+
+
+Writing code for a loop for each chromosome to be classified as pq split, neutral, or whole chromosome aneuploidy
+
+```{r}
+
+df_for_loop.msk <- merge(MSKPqCounts.Survival, MSK_Aneu_subset, by.x = "Sample_ID", by.y = "SAMPLE_ID")
+
+#Now code for loop 
+
+start_df_msk = subset(df_for_loop.msk)[,1]
+c = 2
+z = 28 #this is the position for the p arm of chromosome 1
+
+while (c < 19) { #set to 19 since chr20 information is in col18
+    df1 = df_for_loop.msk[, c] #vector of chromosome pq_split (1 for yes 0 for no split)
+    samps_pq = start_df_msk[which(df1==1)] #extracts IDs for samples with pq split
+    samps_nopq = start_df_msk[which(df1!=1)] #extracts IDs for samples with no pq split
+    
+    dfno = df_for_loop.msk[df_for_loop.msk$Sample_ID%in%samps_nopq,] #creating a df with sample_IDs from the no pq split vector
+    dfnocheck = dfno[,c(1,z,z+1)] #new df with a selection of sample_ID, p arm info, and q arm info
+    colnames(dfnocheck)[2:3]=c("p","q") #renaming columns for ease
+    samps_neut = dfnocheck$Sample_ID[dfnocheck$p == dfnocheck$q & dfnocheck$p == 0] #selecting IDs where there is neutral (no change)
+    samps_neut = samps_neut[!is.na(samps_neut)] #making sure none of them are NA
+    samps_whole = dfnocheck$Sample_ID[dfnocheck$p == dfnocheck$q & dfnocheck$p != 0] #selecting IDs where there is whole chromosome aneuploidy 
+    samps_whole = samps_whole[!is.na(samps_whole)]
+    
+    
+    #now adding a new classification column called "class" which adds pq vs neutral vs whole depending on if the sample_ID is in the particular vector
+    df_for_loop.msk$class = ifelse(df_for_loop.msk$Sample_ID%in%samps_pq, "P-Q Split",
+                               ifelse(df_for_loop.msk$Sample_ID%in%samps_neut,"Neutral",
+                                      ifelse(df_for_loop.msk$Sample_ID%in%samps_whole,"Whole Chromosome Aneuploidy",NA)))
+    
+    #renaming this column which is at the END
+    colnames(df_for_loop.msk)[ncol(df_for_loop.msk)]=paste0(colnames(df_for_loop.msk[c]),"_class") 
+    
+    c=c+1
+    z=z+2
+}
+
+
+dfno = NULL #dropping it from the environment
+dfnocheck = NULL #dropping it from the environment
+```
+
+##Overall Survival Curves for Chromosome 1
+
+```{r}
+
+p <- survfit2(Surv(OS_Months, OS_Censor) ~ Chr1_class, 
+         data = df_for_loop.msk) %>% 
+  ggsurvfit() +
+    add_pvalue(caption = "Log-rank test p-value: {p.value}") +
+  add_confidence_interval() +
+  labs(
+    title = "Chromosome 1 Split Status",
+    x = "Months",
+    y = "Survival probability"
+  ) 
+
+p
+```
+
+```{r}
+q <- survfit(Surv(OS_Months, OS_Censor) ~ Chr1_class, data = df_for_loop.msk)
+q
+
+
+
+```
+
+#Cox Model for Chrm 1
+
+```{r}
+chrm1_cox <- coxph(
+  Surv(OS_Months, OS_Censor) ~ Chr1_class,
+  data = df_for_loop.msk)
+
+chrm1_cox
+```
+
+```{r}
+chrm1_cox_plot <- ggforest(chrm1_cox, data = df_for_loop.msk)
+chrm1_cox_plot
+```
+
+##Overall Survival Curves for Chromosome 2
+
+```{r}
+
+df_for_loop.msk$Chr2_class <- factor(df_for_loop.msk$Chr2_class, levels = c("Neutral","Whole Chromosome Aneuploidy", "P-Q Split"))
+
+p2 <- survfit2(Surv(OS_Months, OS_Censor) ~ Chr2_class, 
+         data = df_for_loop.msk) %>% 
+  ggsurvfit() +
+  add_confidence_interval() +
+  labs(
+    title = "Chromosome 2 Split Status",
+    x = "Months",
+    y = "Survival probability") 
+
+p2
+```
+
+#Cox Model for Chrm 2
+
+```{r}
+chrm2_cox <- coxph(
+  Surv(OS_Months, OS_Censor) ~ Chr2_class,
+  data = df_for_loop.msk)
+
+chrm2_cox
+```
+Interpretation:
+1. Chromosome 2 whole aneuploidy has no effect on survival
+2. Chrm 2 P-Q Split has a significantly higher risk of death (HR=1.4) than the reference group
+3. Overall, the variable Chr2_class is an important predictor of survival
+
+
+#Hazard Plot for Chrm2
+```{r}
+chrm2_cox_plot <- ggforest(chrm2_cox, data = df_for_loop.msk)
+
+chrm2_cox_plot
+```
+
+##Loop for generating and saving pdfs of overall survival curves for each chromosome
+
+```{r}
+
+#Code for loop 
+
+x = 62 #the index of the first classification column 
+chrm_num = 1
+while (x <= ncol(df_for_loop.msk)) {
+    chrm_class_df <- df_for_loop.msk[, c(1, 20:27, x)]
+    colnames(chrm_class_df)[10]=c("Classification") #renaming columns for ease
+    chrm_class_df <- na.omit(chrm_class_df)
+    
+    #Reordering factors
+    chrm_class_df$Classification <- factor(chrm_class_df$Classification, levels = c("Neutral","Whole Chromosome Aneuploidy", "P-Q Split"))
+
+    while(chrm_num>12 & chrm_num<16){
+        chrm_num = chrm_num+3 #doing this to skip chr 13,14,15 since they were removed
+    }
+    myplot <- survfit2(Surv(OS_Months, OS_Censor) ~ Classification, data = chrm_class_df) %>% ggsurvfit() +
+        add_pvalue(caption = "Log-rank test p-value: {p.value}") +
+        add_confidence_interval() +
+        add_censor_mark()+
+        add_risktable()+
+        labs(title = paste0("Chromosome ",chrm_num," Split Status on Overall Survival (OS)"), x = "Months", y = "Survival probability")
+    
+        ggsave(paste0("MSK_Overall_Survival_Plot_Chrm",chrm_num,".pdf"), plot = myplot, width = 7, height = 5, units = "in")
+    
+    x = x+1
+    chrm_num = chrm_num+1
+}
+```
+
+##Loop for generating and saving pdfs of hazard plots for each chromosome
+
+```{r}
+
+#Code for hazard plot loop 
+
+x = 62 #the index of the first classification column  
+chrm_num = 1
+while (x <= ncol(df_for_loop.msk)) {
+    chrm_class_df <- df_for_loop.msk[, c(1, 20:27, x)]
+    colnames(chrm_class_df)[10]=c("Classification") #renaming columns for ease
+    chrm_class_df <- na.omit(chrm_class_df)
+    
+    #Reordering factors
+    chrm_class_df$Classification <- factor(chrm_class_df$Classification, levels = c("Neutral","Whole Chromosome Aneuploidy", "P-Q Split"))
+
+    while(chrm_num>12 & chrm_num<16){
+        chrm_num = chrm_num+3 #doing this to skip chr 13,14,15 since they were removed
+    }
+    coxmodel <- coxph(Surv(OS_Months, OS_Censor) ~ Classification, data = chrm_class_df) 
+    
+    coxmodel_plot <- ggforest(coxmodel, data = chrm_class_df)
+    
+        ggsave(paste0("MSK_Cox_Model_Chrm",chrm_num,".pdf"), plot = coxmodel_plot, width = 7, height = 5, units = "in")
+    
+    x = x+1
+    chrm_num = chrm_num+1
+}
+
+```
+
+##Calculating the mean and median pq split frequency across all MSK samples
+
+#Goal: To classify samples as high or low pq split
+
+```{r}
+mean_pqsplit_freq <- mean(df_for_loop.msk[,c("PQ_Split_Frequency")])
+median_pqsplit_freq <- median(df_for_loop.msk[,c("PQ_Split_Frequency")])
+
+print(paste0("Mean=",mean_pqsplit_freq))
+print(paste0("Median=",median_pqsplit_freq))
+```
+
+#Now creating a new dataframe with high or low classification for PQ-Split Frequency
+
+```{r}
+
+high_or_low_class.msk <- df_for_loop.msk
+
+#Adding a new column with low or high classification relative to MEAN frequency
+
+high_or_low_class.msk$PQ_Split_Level <- ifelse(high_or_low_class.msk$PQ_Split_Frequency <= mean_pqsplit_freq, "Low PQ Split", "High PQ Split")
+
+```
+
+##Overall Survival Curves based on high or low PQ Splitting
+
+```{r}
+high_or_low_class.msk$PQ_Split_Level <- factor(high_or_low_class.msk$PQ_Split_Level, levels = c("Low PQ Split", "High PQ Split"))
+
+p_splitlevel <- survfit2(Surv(OS_Months, OS_Censor) ~ PQ_Split_Level, 
+         data = high_or_low_class.msk) %>% 
+  ggsurvfit() +
+    add_pvalue(caption = "Log-rank test p-value: {p.value}") +
+        add_confidence_interval() +
+  labs(
+    title = "Survival: High vs Low PQ-Split (MSK, Pan-Cancer)",
+    x = "Months",
+    y = "Survival probability"
+  ) 
+
+p_splitlevel
+
+
+```
+#Cox Model + Hazard Plot for pan-cancer high vs low pq split
+
+```{r}
+
+high_or_low_class.msk$PQ_Split_Level <- factor(high_or_low_class.msk$PQ_Split_Level, levels = c("Low PQ Split", "High PQ Split"))
+
+
+pancancer_cox <- coxph(
+  Surv(OS_Months, OS_Censor) ~ PQ_Split_Level,
+  data = high_or_low_class.msk)
+
+pancancer_cox_plot <- ggforest(pancancer_cox, data = high_or_low_class.msk)
+
+pancancer_cox
+pancancer_cox_plot
+```
+
+##Loop for Overall Survival Curves based on high or low PQ Splitting and cancer type
+
+```{r}
+
+unique_cancer_types <- unique(high_or_low_class.msk$`Cancer Type`)
+
+#Code for loop 
+
+for (t in unique_cancer_types) {
+    cancer_t_df <- high_or_low_class.msk[high_or_low_class.msk$`Cancer Type`==t,]
+    cancer_t_df$PQ_Split_Level <- factor(cancer_t_df$PQ_Split_Level, levels = c("Low PQ Split", "High PQ Split"))
+    plot_cancer_t <- survfit2(Surv(OS_Months, OS_Censor) ~ PQ_Split_Level, 
+         data = cancer_t_df) %>% 
+        ggsurvfit() +
+        add_pvalue(caption = "Log-rank test p-value: {p.value}") +
+        add_confidence_interval() +
+        labs(title = paste0("Survival: High vs Low PQ-Split in ",t),
+    x = "Months", y = "Survival probability")+
+    theme_classic()
+    
+    ggsave(paste0("MSKHighvsLowSplit_Survival_Plot_",t,".pdf"), plot = plot_cancer_t, width = 7, height = 5, units = "in")
+}
+
+```
+
+## Multivariate cox model with Age
+
+```{r}
+
+pancancer_age_cox <- coxph(
+  Surv(OS_Months, OS_Censor) ~ PQ_Split_Level + `Age at Surgical Procedure`,
+  data = high_or_low_class.msk)
+
+pancancer_cox_age_plot <- ggforest(pancancer_age_cox, data = high_or_low_class.msk)
+
+pancancer_age_cox
+pancancer_cox_age_plot
+
+```
+
+## Multivariate cox model with Age as a category
+
+Young <- less than mean age
+Old <- greater than mean age
+
+```{r}
+
+mean_age <- mean(high_or_low_class.msk$`Age at Surgical Procedure`, na.rm = TRUE)
+
+high_or_low_class.msk$AGE_Status <- ifelse(high_or_low_class.msk$`Age at Surgical Procedure` <= mean_age, "Young", "Old")
+
+high_or_low_class.msk$AGE_Status <- factor(high_or_low_class.msk$AGE_Status, levels = c("Young", "Old"))
+
+
+age_cat_cox <- coxph(
+  Surv(OS_Months, OS_Censor) ~ PQ_Split_Level + AGE_Status,
+  data = high_or_low_class.msk)
+
+cox_agecat_plot <- ggforest(age_cat_cox, data = high_or_low_class.msk)
+
+age_cat_cox
+cox_agecat_plot
+
+```
+### Loop for creating aneuploidy arm counts for each patient across the dataset
+
+```{r}
+### MSK
+
+#Selecting only the relevant information in a new df for analysis
+MSK_Aneu_sub <- subset(MSK_Aneuploidy)[,c(1, 3:41)]
+
+#first we want to calculate a count for each patient (across each $SAMPLE_ID) by calculating the sum across rows
+dfMSKAneuCounts=c()
+for(i in 1:nrow(MSK_Aneu_sub)){
+    samp_df=MSK_Aneu_sub[i,2:40]
+    n=length(which(samp_df!=0 & !is.na(samp_df)))
+    dfMSKAneuCounts=rbind(dfMSKAneuCounts, c(MSK_Aneu_sub[i,1],n))
+}
+dfMSKAneuCounts=as.data.frame(dfMSKAneuCounts)
+colnames(dfMSKAneuCounts)=c("Sample_ID","Aneuploidy_Score")
+
+dfMSKAneuCounts$Aneuploidy_Score <- as.numeric(dfMSKAneuCounts$Aneuploidy_Score)
+
+```
+
+## Multivariate cox model with aneuploidy score
+
+```{r}
+
+highlow_aneu <- merge(high_or_low_class.msk, dfMSKAneuCounts, by="Sample_ID")
+
+pancancer_aneu_cox <- coxph(
+  Surv(OS_Months, OS_Censor) ~ PQ_Split_Level + Aneuploidy_Score,
+  data = highlow_aneu)
+
+pancancer_cox_aneu_plot <- ggforest(pancancer_aneu_cox, data = highlow_aneu)
+
+pancancer_aneu_cox
+pancancer_cox_aneu_plot
+```
+
+## Multivariate cox model with Aneuploidy score as a category
+
+Low_Aneu <- less than mean score
+High_Aneu <- greater than mean score
+
+```{r}
+
+mean_aneuscore <- mean(highlow_aneu$Aneuploidy_Score, na.rm = TRUE) #6.060773
+
+highlow_aneu$Aneu_Status <- ifelse(highlow_aneu$Aneuploidy_Score <= mean_aneuscore, "Low Aneu", "High Aneu")
+
+highlow_aneu$Aneu_Status <- factor(highlow_aneu$Aneu_Status, levels = c("Low Aneu", "High Aneu"))
+
+
+aneu_cat_cox <- coxph(
+  Surv(OS_Months, OS_Censor) ~ PQ_Split_Level + Aneu_Status,
+  data = highlow_aneu)
+
+cox_aneucat_plot <- ggforest(aneu_cat_cox, data = highlow_aneu)
+
+aneu_cat_cox
+cox_aneucat_plot
+
+```
+
+#Multivariate cox model: age + aneuploidy score
+
+```{r}
+
+pancancer_ageaneu_cox <- coxph(
+  Surv(OS_Months, OS_Censor) ~ PQ_Split_Level + AGE_Status + Aneu_Status,
+  data = highlow_aneu)
+
+pancancer_cox_ageaneu_plot <- ggforest(pancancer_ageaneu_cox, data = highlow_aneu)
+
+pancancer_ageaneu_cox
+pancancer_cox_ageaneu_plot
+```
+## Mulivariate cox model: tumor types
+
+```{r}
+pancancer_tt_cox <- coxph(
+  Surv(OS_Months, OS_Censor) ~ PQ_Split_Level + `Cancer Type`,
+  data = highlow_aneu)
+
+pancancer_cox_tt_plot <- ggforest(pancancer_tt_cox, data = highlow_aneu)
+
+pancancer_tt_cox
+pancancer_cox_tt_plot
+```
+# Extracting the coefficients into a new dataframe and then saving as a csv file
+
+```{r}
+s_fit <- summary(pancancer_tt_cox)
+coefs <- as.data.frame(s_fit$coefficients)
+conf_int <- as.data.frame(s_fit$conf.int)
+pancancer_tt_cox_df <- cbind(Variable = rownames(coefs),
+    coefs[, c("coef", "exp(coef)", "se(coef)", "Pr(>|z|)")],     
+    `lower .95` = conf_int[, "lower .95"],    
+    `upper .95` = conf_int[, "upper .95"] )
+
+write.csv(pancancer_tt_cox_df, "MSK_tumortype_multi_cox.csv", row.names = FALSE) 
+```
+
+# Strata pan-cancer cox model (stratify the model by tumor type) then multivariate with age and aneuploidy score
+
+```{r}
+pancancer_ttstrat_cox <- coxph(
+  Surv(OS_Months, OS_Censor) ~ PQ_Split_Level + AGE_Status + Aneu_Status + strata(`Cancer Type`),
+  data = highlow_aneu)
+
+summary(pancancer_ttstrat_cox)
+```
+
+# Multivariate with age, aneuploidy score, and tumor type
+
+```{r}
+
+pancancer_ttstrat_cox <- coxph(
+  Surv(OS_Months, OS_Censor) ~ PQ_Split_Level + AGE_Status + Aneu_Status + `Cancer Type`,
+  data = highlow_aneu)
+
+summary(pancancer_ttstrat_cox)
+```
+
+Trying to create a loop to generate cox models per tumor type per chromosome classification status (in addition to multivariate age + aneuploidy score status)
+
+```{r}
+
+unique_cancer_types.aneu <- unique(highlow_aneu$`Cancer Type`)
+
+#Code for loop 
+
+final_df <- c() 
+
+for (t in unique_cancer_types.aneu) {
+    cancer_t_df <- highlow_aneu[highlow_aneu$`Cancer Type`==t,]
+    cancer_t_df$PQ_Split_Level <- factor(cancer_t_df$PQ_Split_Level, levels = c("Low PQ Split", "High PQ Split"))
+    
+    y = 62 #the index of the first classification column  
+    chrm_num = 1
+    while (y <= 78) { #78 is the index number of the column with chrm20 classification
+        chrm_class_df <- highlow_aneu[, c(1, 20:27, y, 79:82)]
+        colnames(chrm_class_df)[10]=c("Classification") #renaming columns for ease
+        chrm_class_df <- na.omit(chrm_class_df)
+    
+        #Reordering factors
+        chrm_class_df$Classification <- factor(chrm_class_df$Classification, levels = c("Neutral","Whole Chromosome Aneuploidy", "P-Q Split"))
+
+        while(chrm_num>12 & chrm_num<16){
+            chrm_num = chrm_num+3 #doing this to skip chr 13,14,15 since they were removed
+        }
+        
+        coxmodel <- coxph(Surv(OS_Months, OS_Censor) ~ Classification + AGE_Status + Aneu_Status, data = chrm_class_df) 
+    
+        
+        s_fit <- summary(coxmodel)
+        coefs <- as.data.frame(s_fit$coefficients)
+        conf_int <- as.data.frame(s_fit$conf.int)
+        coxmodel_df <- cbind(Chromosome = chrm_num, Tumor_Type = t, Variable = rownames(coefs), coefs[, c("coef", "exp(coef)", "se(coef)", "Pr(>|z|)")],   `lower .95` = conf_int[, "lower .95"],    `upper .95` = conf_int[, "upper .95"] )
+        
+        
+        final_df <- rbind(final_df, coxmodel_df)
+        
+        y = y+1
+        chrm_num = chrm_num+1
+    }
+    
+}
+
+write.csv(final_df, "MSK_tumor_chrm_multi_cox.csv", row.names = FALSE)
+
+
+```
+
+## Generating a bar plot with average frequency of pq-splitting per tumor type in the MSK database
+
+```{r}
+#Selecting a subset to make the calculations easier
+
+highlow_aneu_sub <- highlow_aneu[, c("Sample_ID", "PQ_Split_Frequency", "Cancer Type", "Aneuploidy_Score")]
+
+#For later: Adding a column with the frequency of whole arm aneuploidy 
+highlow_aneu_sub$Aneuploidy_Frequency <-  (highlow_aneu_sub$Aneuploidy_Score)/39  #(divided by number of arms to get the frequency of aneuploidy)
+
+
+#Calculating the mean per tumor type to make a barplot
+
+avgpqsplit_mean <- highlow_aneu_sub%>%group_by(`Cancer Type`)%>%summarise(mean=mean(PQ_Split_Frequency),sd=sd(PQ_Split_Frequency))
+avganeu_mean <- highlow_aneu_sub%>%group_by(`Cancer Type`)%>%summarise(mean=mean(Aneuploidy_Frequency),sd=sd(Aneuploidy_Frequency))
+
+#code for the bar plot: FOR PQ-Splitting Frequency
+
+pq_freq_tumor_plot <- ggplot(avgpqsplit_mean, aes(reorder(x= `Cancer Type`, mean), y=mean)) +
+  geom_bar(position = "dodge", stat = "identity") +
+  ylab("Average Frequency of P-Q Splitting") +
+  xlab("Tumor Type") +
+  scale_x_discrete(guide = guide_axis(angle = 45)) +
+            ggtitle("Average Frequency of P-Q Splitting across Tumor Types (MSK)")+
+  theme_classic()
+
+pq_freq_tumor_plot
+
+
+```
+
+
+
+```{r}
+#code for the bar plot: FOR aneu Frequency
+
+aneu_freq_tumor_plot <- ggplot(avganeu_mean, aes(reorder(x= `Cancer Type`, mean), y=mean)) +
+  geom_bar(position = "dodge", stat = "identity") +
+  ylab("Average Frequency of Aneuploidy") +
+  xlab("Tumor Type") +
+  scale_x_discrete(guide = guide_axis(angle = 45)) +
+            ggtitle("Average Frequency of Aneuploidy across Tumor Types (MSK)")+
+  theme_classic()
+
+aneu_freq_tumor_plot
+```
+
+Now creating a scatter plot for the two above values:
+
+```{r}
+#Renaming columns for clarity
+
+colnames(avganeu_mean) <- c("Cancer Type", "Mean_Aneuploidy_Frequency", "SD_Aneuploidy_Frequency")
+colnames(avgpqsplit_mean) <- c("Cancer Type", "Mean_PQSplit_Frequency", "SD_PQSplit_Frequency")
+
+
+#Merging the two dataframes with means across tumor types
+merged_meanfrequencies <- merge(avganeu_mean, avgpqsplit_mean, by = "Cancer Type")
+
+
+tt_scatter <- ggplot(merged_meanfrequencies, aes(x=Mean_Aneuploidy_Frequency, y=Mean_PQSplit_Frequency)) + 
+    geom_point()+
+    geom_text(aes(label =`Cancer Type`), vjust = -0.5, hjust = 0.5, color = "black", size = 3)+
+    ylab("Average Frequency of P-Q Splitting") +
+  xlab("Average Frequency of Chromosome Arm Aneuploidy") +
+              ggtitle("MSK")+
+  theme_classic()
+
+
+tt_scatter
+```
+
+## Creating a loop to generate a table for each chromosome's cox model (multivariate for age, aneuploidy, and stratified by tumor type)
+
+```{r}
+
+#Code for loop 
+
+perchrm_coxfinal_df <- c() 
+
+y = 62 #the index of the first classification column  
+chrm_num = 1
+while (y <= 78) { #78 is the index number of the column with chrm20 classification
+    chrm_class_df <- highlow_aneu[, c(1, 20:27, y, 79:82)]
+    colnames(chrm_class_df)[10]=c("Classification") #renaming columns for ease
+    chrm_class_df <- na.omit(chrm_class_df)
+    
+    #Reordering factors
+    chrm_class_df$Classification <- factor(chrm_class_df$Classification, levels = c("Neutral","Whole Chromosome Aneuploidy", "P-Q Split"))
+
+    while(chrm_num>12 & chrm_num<16){
+        chrm_num = chrm_num+3 #doing this to skip chr 13,14,15 since they were removed
+    }
+        
+    coxmodel <- coxph(Surv(OS_Months, OS_Censor) ~ Classification + AGE_Status + Aneu_Status + strata(`Cancer Type`), data = chrm_class_df) 
+    
+        
+    s_fit <- summary(coxmodel)
+    coefs <- as.data.frame(s_fit$coefficients)
+    conf_int <- as.data.frame(s_fit$conf.int)
+    coxmodel_df <- cbind(Chromosome = chrm_num, Variable = rownames(coefs), coefs[, c("coef", "exp(coef)", "se(coef)", "Pr(>|z|)")],   `lower .95` = conf_int[, "lower .95"],    `upper .95` = conf_int[, "upper .95"] )
+        
+        
+    perchrm_coxfinal_df <- rbind(perchrm_coxfinal_df, coxmodel_df)
+        
+    y = y+1
+    chrm_num = chrm_num+1
+}
+    
+write.csv(perchrm_coxfinal_df, "MSK_chrm_cox.csv", row.names = FALSE)
+```
+
+Code for making a scatter plot with hazard ratios on the x axis and p-values on the y-axis
+
+```{r}
+
+perchrm_cox_df <- perchrm_coxfinal_df[, c("Chromosome", "Variable", "exp(coef)", "Pr(>|z|)")]
+colnames(perchrm_cox_df) <- c("Chromosome", "Variable", "Hazard Ratio", "P-value")
+perchrm_cox_df <- perchrm_cox_df[perchrm_cox_df$Variable == "ClassificationP-Q Split", ]
+
+perchrm_cox_df$`-log2(p-value)` <- -log2(perchrm_cox_df$`P-value`)
+perchrm_cox_df$Significance <- ifelse(perchrm_cox_df$`-log2(p-value)` < -log2(0.05), "Not Significant", "Significant")
+
+
+perchrm_scatter <- ggplot(perchrm_cox_df, aes(x=`Hazard Ratio`, y=`-log2(p-value)`, color = Significance)) + 
+    geom_point()+
+    geom_text(aes(label =Chromosome), vjust = -0.5, hjust = 0.5, color = "black", size = 3)+
+    ylab("-log2(p-value)") +
+  xlab("Hazard Ratio") +
+              ggtitle("MSK")+
+  theme_classic()+
+      theme(aspect.ratio = 1)
+
+
+perchrm_scatter
+
+```
+
+Writing code to save the outputs of the survival curve so that we can get the median survival per chromsome
+
+```{r}
+#Code for loop 
+
+perchrm_surv_df <- c() 
+
+y = 62 #the index of the first classification column  
+chrm_num = 1
+while (y <= 78) { #78 is the index number of the column with chrm20 classification
+    chrm_class_df <- highlow_aneu[, c(1, 20:27, y)]
+    colnames(chrm_class_df)[10]=c("Classification") #renaming columns for ease
+    chrm_class_df <- na.omit(chrm_class_df)
+    
+    #Reordering factors
+    chrm_class_df$Classification <- factor(chrm_class_df$Classification, levels = c("Neutral","Whole Chromosome Aneuploidy", "P-Q Split"))
+
+    while(chrm_num>12 & chrm_num<16){
+        chrm_num = chrm_num+3 #doing this to skip chr 13,14,15 since they were removed
+    }
+        
+    surv_model <- survfit(Surv(OS_Months, OS_Censor) ~ Classification, data = chrm_class_df)
+    
+    w<- survdiff(Surv(OS_Months, OS_Censor) ~ Classification, data = chrm_class_df)
+    p_value <- w$pvalue
+    
+    surv_model_df <- summary(surv_model)$table
+    surv_model_df <- as.data.frame(surv_model_df)
+    surv_model_df$Chromosome <- c(chrm_num, chrm_num, chrm_num)
+    surv_model_df$Classfication <- c("Neutral","Whole Chromosome Aneuploidy", "P-Q Split")
+    surv_model_df$P_value <- c(p_value, p_value, p_value)
+        
+    perchrm_surv_df <- rbind(perchrm_surv_df, surv_model_df)
+        
+    y = y+1
+    chrm_num = chrm_num+1
+}
+    
+```
+
+Creating a new dataframe with the differences between median survival (pq-neutral and pq-whole)
+
+```{r}
+mdsurv_df <- perchrm_surv_df
+mdsurv_df <- mdsurv_df[, c("Chromosome", "Classfication", "median", "P_value")]
+
+
+mddiff_df <- c("Chrm1", "Chrm2", "Chrm3", "Chrm4", "Chrm5", "Chrm6", "Chrm7", "Chrm8", "Chrm9", "Chrm10", "Chrm11", "Chrm12", "Chrm16", "Chrm17", "Chrm18", "Chrm19", "Chrm20") 
+mddiff_df <- as.data.frame(mddiff_df)
+
+
+chrm=1
+pq.neutral.median<- c()
+pq.whole.median<- c()
+
+p_val_vector <- c()
+
+while(chrm <=20){
+    while(chrm>12 & chrm<16){
+        chrm = chrm+3 #doing this to skip chr 13,14,15 since they were removed
+    }
+    chrm_df <- mdsurv_df[mdsurv_df$Chromosome==chrm, ]
+    pq.neutral <- chrm_df[3,"median"] - chrm_df[1,"median"]  #pqsplit - neutral median survival
+    pq.whole <-chrm_df[3,"median"] - chrm_df[2,"median"]  #pqsplit - whole median survival
+    pq.neutral.median <- c(pq.neutral.median, pq.neutral)
+    pq.whole.median <- c(pq.whole.median, pq.whole)
+    
+    pval <- chrm_df[1, "P_value"]
+    p_val_vector <- c(p_val_vector, pval)
+
+    chrm = chrm +1
+}
+
+mddiff_df <- cbind(mddiff_df, pq.neutral.median)
+mddiff_df <- cbind(mddiff_df, pq.whole.median)
+mddiff_df <- cbind(mddiff_df, p_val_vector)
+
+
+colnames(mddiff_df) <- c("Chromosome", "PQ-Neutral Median Survival", "PQ-Whole Median Survival", "P-value")
+
+
+mddiff_df$`-log2(p-value)` <- -log2(mddiff_df$`P-value`)
+mddiff_df$Significance <- ifelse(mddiff_df$`-log2(p-value)` < -log2(0.05), "Not Significant", "Significant")
+
+```
+
+#Code for scatter plot: PQ-NEUTRAL
+
+```{r}
+
+pqneut.diff_scatter <- ggplot(mddiff_df, aes(x=`PQ-Neutral Median Survival`, y=`-log2(p-value)`, color = Significance)) + 
+    geom_point()+
+    geom_text(aes(label =Chromosome), vjust = -0.5, hjust = 0.5, color = "black", size = 3)+
+    ylab("-log2(p-value)") +
+  xlab("Difference in Median Survival") +
+              ggtitle("MSK: PQ - Neutral")+
+  theme_classic()+
+      theme(aspect.ratio = 1)
+
+pqneut.diff_scatter
+```
+
+
+#Code for scatter plot: PQ-WHOLE CHRM ANEU
+
+```{r}
+
+pqaneu.diff_scatter <- ggplot(mddiff_df, aes(x=`PQ-Whole Median Survival`, y=`-log2(p-value)`, color = Significance)) + 
+    geom_point()+
+    geom_text(aes(label =Chromosome), vjust = -0.5, hjust = 0.5, color = "black", size = 3)+
+    ylab("-log2(p-value)") +
+  xlab("Difference in Median Survival") +
+              ggtitle("MSK: PQ - Whole Chromsome Aneuploidy")+
+  theme_classic()+
+      theme(aspect.ratio = 1)
+
+pqaneu.diff_scatter
+```
+
+
+
+
