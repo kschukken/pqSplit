@@ -14,6 +14,12 @@
 
 
 #### Libraries #####
+# Folders
+## !! Update these locations to pathway where data was downloaded: 
+# Folder with dependency datasets: 
+Dependency<- "/Volumes/Schukken_SSD/DepMap Chromosome Split/Code_Dependency"
+# Folder with results: 
+ResultsFile<- "/Volumes/Schukken_SSD/DepMap Chromosome Split/Plots"
 
 library(tidyr) # lots of stuff
 library(tidyverse) # lots of stuff
@@ -28,7 +34,7 @@ library(survminer) # ggforest hazard ratio plot
 
 
 #### Get Data #####
-setwd("/Volumes/Schukken_SSD/DepMap Chromosome Split/Code_Dependency")
+setwd(Dependency)
 
 ### DEPMAP
 # Model.csv
@@ -182,7 +188,7 @@ CHARMscore<- read_xlsx("mmc6.xlsx", sheet = "Table S6B", skip =2) # skip header
 
 
 ## Save plots to: ##
-setwd("/Volumes/Schukken_SSD/DepMap Chromosome Split/Plots")
+setwd(ResultsFile)
 
 
 
