@@ -124,25 +124,36 @@ MSK_Aneuploidy <- read.csv("msk_met_2021_scores.csv")
 
 
 
-### If looking at mutation data ### 
-# these datasets are large. if you don't need to look at mutation data, maybe don't bother. 
+### Mutation data ### 
+# these datasets are very large. 
+# a subset of the full mutation file data has been uploaded to GitHub for reproducibility. 
+# Full files cal also be used for further analysis. Full files must be downloaded from 
+# respective data sources. 
+
 
 # CCLE_mutations.csv
 # Gene mutation data from DepMap
 # Downloaded November 9, 2023
 # May 2023 data
-CCLE_Mutations<- read.csv("CCLE_mutations.csv", header=TRUE)
+# https://www.kaggle.com/datasets/khushim10/ccle-mutation
+# CCLE_Mutations<- read.csv("CCLE_mutations.csv", header=TRUE) # Full mutation file
+CCLE_Mutations<- read.csv("DepMap.Mutation.Subset.csv", header=TRUE) # Subset of mutations of interest. non-silent mutations. file small enough to upload to GitHub
 
 
 # TCGA human tumor data, mutational data
 # made by Ryan Hagenson, November 2023
 # Merges TCGA data, downloaded November 14, 2023
-TCGA_Mutation <- read.delim("TCGA-mutations.tsv", header=TRUE, sep="\t")
+# Download full file for cBiooPortal and merge all TCGA project files into one
+# TCGA_Mutation <- read.delim("TCGA-mutations.tsv", header=TRUE, sep="\t") # Full mutation file
+TCGA_Mutation <- read.delim("TCGA.Mutation.Subset.csv", header=TRUE, sep="\t") # Subset of mutations of interest. non-silent mutations. file small enough to upload to GitHub
 
 
 # MSK mutation data
 # from cBioportal MSK-MET data. merged files for all MSK-MET mutation data. 
-MSK_Mutation <- read_tsv("data_mutations.txt")
+# downloaded March 11, 2024
+# MSK_Mutation <- read_tsv("data_mutations.txt") # Full mutation file 
+MSK_Mutation <- read.csv("MSK.Mutation.Subset.csv",  header=TRUE) # Subset of mutations of interest. non-silent mutations. file small enough to upload to GitHub
+
 
 
 
@@ -201,6 +212,20 @@ genesOfFocus <- c(
 )
 
 ignoreMutations <- c("Silent","Intron","5'UTR","3'Flank","5'Flank","3'UTR","IGR","RNA")
+
+
+
+## generating mutation file subsets needed to run code: ##
+# This is the code needed to generate mutation subset data from full mutation files (Too large for github repository): 
+# We generated these subsets so that mutation file data could be uploaded to GitHub and used for reproducibility. 
+#TCGA.Mutation.Subset<- subset(TCGA_Mutation, Hugo_Symbol %in% genesOfFocus & !(Variant_Classification %in% ignoreMutations))
+#write.csv(TCGA.Mutation.Subset, "TCGA.Mutation.Subset.csv")
+
+#MSK_Mutation.Subset<- subset(MSK_Mutation, Hugo_Symbol %in% genesOfFocus & !(Variant_Classification %in% ignoreMutations))
+#write.csv(MSK_Mutation.Subset, "MSK.Mutation.Subset.csv")
+
+#CCLE_Mutations.Subset<- subset(CCLE_Mutations, Hugo_Symbol %in% genesOfFocus & !(Variant_Classification %in% ignoreMutations))
+#write.csv(CCLE_Mutations.Subset, "DepMap.Mutation.Subset.csv")
 
 
 
