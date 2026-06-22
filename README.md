@@ -8,7 +8,7 @@ Authors: Klaske M. Schukken1,2*, Tanuja S. Desai1,2, Barbara Hernando3, Jason M.
 "Old_Code" contains previous versions of the R Code. 
 
 ##Data not included: Full MSK, DepMap and TCGA mutation files containing all mutation information were not included in GitHub dependency files because they exceeded the maximum size for GitHub files. To download the full mutation files, please download mutation files independently. A subset of the mutation files focusing on gene of interest (30 genes) and ignoring silent mutations was included in the dependency folder. It is not necessary to dowload additional files to run code, all data needed to re-run code is included. Full mutation files are available at: 
-"CCLE_mutations.csv" from DepMap (https://www.kaggle.com/datasets/khushim10/ccle-mutation)
+"CCLE_mutations.csv" from DepMap (https://www.kaggle.com/datasets/khushim10/ccle-mutation). 
 "TCGA-mutations.tsv" from TCGA via cBioPortal (merge all TCGA project mutation files). 
 "data_mutations.txt" from cBioportal (MSK-MET 2021). 
  
