@@ -17,14 +17,10 @@
 
 library(tidyr) # lots of stuff
 library(tidyverse) # lots of stuff
-#library(plyr)
-#library(dplyr) # join, mutate, if_all, etc. 
 library(reshape2) # melt
 library(ggplot2) # ggplot2 
 library(ggpubr) # ggplot2 additional stuff: ggbarplot, ggdensity, ggtext, etc.
-#library("cowplot") # ggplot additional stuff. themes
 library(readxl) # read_xls, read_xlsx
-# library(xlsx) # read.xlsx
 library("readr") # read_tsv
 library(survival) # survival curves analysis. Surv Surv2, survdiff, coxph Hazard regression model
 library(ggsurvfit) # survfit2, ggsurvfit, add_pvalue
