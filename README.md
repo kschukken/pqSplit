@@ -1,12 +1,12 @@
 # pqSplit
 Code and dependency files for unpublished work: 
 "Aneuploid pq split chromosomes are associated with worse prognosis in human cancer"
-Authors: Klaske M. Schukken1,2*, Tanuja S. Desai1,2, Barbara Hernando3, Jason M. Sheltzer4*, Sarah J. Aitken1,2*
+Authors: Klaske M. Schukken*, Tanuja S. Desai, Barbara Hernando, Jason M. Sheltzer*, Sarah J. Aitken*
 
 
 "Code" folder contains current R code used to generate figures and calculate p-values. 
 
-"Dependency" folder contains files needed to run R code. This includes MSK-MET data (MSK-MET, MSK-IMPACT, cBioPortal), and TCGA data (TCGA, cBioportal),  all of which fall under additional lisencing agreements. By downloading those files, you are agreeing to the corresponding lisencing agreements. These datasets are included for reproducibility and academic use only.  Additional files include data from Alison Taylor et al. (2018) (TCGA aneuploidy information), Girish V. et al. (2021) Science DOI: 10.1126/science.adg4521 (MSK-MET aneuploidy information) and Davoli T, et al.(2013) Cumulative Haploinsufficiency and Triplosensitivity Drive Aneuploidy Patterns and Shape the Cancer Genome Cell, 2013; 155, 948-962 (CHARM score data). 
+"Dependency" folder contains files needed to run R code. This includes MSK-MET data (MSK-MET, MSK-IMPACT, cBioPortal) (Nguyen et al. 2022, Cheng et al. 2015), and TCGA data (TCGA, cBioportal)(Liu et al. 2018; Cancer Genome Atlas Research Network et al. 2013; Ellrott et al. 2018), all of which may fall under additional lisencing agreements, including non-commercial licenses. By downloading those files, you are agreeing to the corresponding lisencing agreements. These datasets are included for reproducibility and academic use. Additional files include data from Alison Taylor et al. (2018) (TCGA aneuploidy information), Shukla et al. (2020) (MSK-MET aneuploidy information), Girish V. et al. (2021) (MSK-MET aneuploidy information) and Davoli T, et al.(2013) (CHARM score data). 
 
 "Old_Code" contains previous versions of the R Code. 
 
