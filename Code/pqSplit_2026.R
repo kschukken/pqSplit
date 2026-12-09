@@ -26,7 +26,7 @@ ResultsFile<- "/Volumes/Schukken_SSD/Chromosome pq split/Plots"
 
 # Libraries and what I need them for: 
 # General R and plots: 
-#library(tidyverse) # Replace tidyverse with core packages: c('dplyr', 'ggplot2', 'tidyr', 'readr', 'purrr', 'stringr') because tidyverse crashes in some places due to connection with google docs
+#library(tidyverse) # Replace tidyverse with core packages: c('dplyr', 'ggplot2', 'tidyr', 'readr', 'purrr', 'stringr') because tidyverse crashes in code ocean
 library(dplyr)    # lots of stuff
 library(tidyr)    # lots of stuff
 library(purrr)    # lots of stuff
@@ -803,7 +803,7 @@ dev.off()
 Arm.split.MSK3.Melt<- melt(Arm.split.MSK2[,c(4,7)])
 Arm.split.MSK3.Melt$Chromosome<- factor(Arm.split.MSK3.Melt$Chromosome, levels= Arm.split.MSK3.Melt$Chromosome[1:17])
 
-pdf("Fig4H_2.pdf", width = 5, height = 4)
+pdf("Fig4I_2.pdf", width = 5, height = 4)
 plot(
 ggplot(Arm.split.MSK3.Melt, aes(y=variable, x=Chromosome, fill= value))+
   geom_tile()+
@@ -845,7 +845,7 @@ Arm.split.TCGA2$ratioSplitWhole<- Arm.split.TCGA2$Split.TCGA/Arm.split.TCGA2$MAW
 Arm.split.TCGA2.Melt<-melt(Arm.split.TCGA2[,c(4,5,6)])
 Arm.split.TCGA2.Melt$Chromosome<- factor(Arm.split.TCGA2.Melt$Chromosome, levels= Arm.split.TCGA2.Melt$Chromosome[1:17])
 
-pdf("FigS4G.pdf", width = 5, height = 4)
+pdf("FigS4I_TCGA_Count.pdf", width = 5, height = 4)
 plot(
 ggplot(Arm.split.TCGA2.Melt, aes(x=as.factor(Chromosome), y=value*100, fill= variable))+
   geom_hline(yintercept=c(0,5,10,15,20,25), color="grey50")+
@@ -865,7 +865,7 @@ dev.off()
 Arm.split.TCGA3.Melt<-melt(Arm.split.TCGA2[,c(4,7)])
 Arm.split.TCGA3.Melt$Chromosome<- factor(Arm.split.TCGA3.Melt$Chromosome, levels= Arm.split.TCGA3.Melt$Chromosome[1:17])
 
-pdf("FigS4G.pdf", width = 8, height = 4)
+pdf("FigS4I_Ratio.pdf", width = 8, height = 4)
 plot(
 ggplot(Arm.split.TCGA3.Melt, aes(y=variable, x=Chromosome, fill= value))+
   geom_tile()+
@@ -873,7 +873,7 @@ ggplot(Arm.split.TCGA3.Melt, aes(y=variable, x=Chromosome, fill= value))+
   #scale_fill_gradient2(low="#619CFF", mid = "white", high="#00BA38", midpoint=0,  limits=c(0.25,8),
   #                     trans = "log10", name="Percent of \naneuploid\n chm. pq split") +
   scale_fill_gradient2(low="#F8766D", mid = "white", high="#00BFC4",
-                       midpoint=0,  limits=c(0.25,8),
+                       midpoint=0,  limits=c(0.25,10),
                        trans = "log10", 
                        name="pq Split:MAWC ratio") +
   scale_x_discrete(guide = guide_axis(angle = 45)) +
@@ -1338,7 +1338,7 @@ length(TCGA_AneuploidyNA0$Sample)
 
 
 
-#### Correlate pq Split, MAWC, AAWC with total aneuploidy and split:MARC ratio (MSK)  (Sup Fig 1C-F) ####
+#### Correlate pq Split, MAWC, AAWC, aneuploidy score and pqsplit:MAWC ratio  (Sup Fig 1C-F) ####
 
 # Count aneuploidy 
 # count split & whole chromosomes 
@@ -1424,6 +1424,25 @@ MSK_Aneu.Split<- MSK_Aneuploidy
 MSK_Aneu.Split<- merge(MSK_Aneu.Split, MergeChrmMSK, by.x="SAMPLE_ID", by.y="SAMPLE_ID")
 MSK_Aneu.Split$SumAneu <- rowSums(abs(MSK_Aneu.Split[,3:41]), na.rm=TRUE)
 
+# Does  MAWC correlate with pq split? 
+pdf("FigS1C_MAWC.pqsplit.pdf", width = 5, height = 4)
+plot(
+  ggplot(MSK_Aneu.Split, aes(x= Aneu.SplitChrm, y= Aneu.WholeChrm))+
+    geom_point()+
+    ylab("Number of MAWC")+
+    xlab("Number of pq split")+
+    geom_smooth(method="lm", col="black") +
+    theme_classic()
+)
+dev.off()
+# plot.MSK.MAWC.pqSplit.pdf
+x<- cor.test(MSK_Aneu.Split$Aneu.SplitChrm, MSK_Aneu.Split$Aneu.WholeChrm)
+x$p.value
+x
+# Cor = 0.139568
+# p-value = 2.875588e-112
+# Sup. Figure 1C
+
 
 # Does TOTAL splitting correlate with aneu score? 
 pdf("FigS1D.pdf", width = 5, height = 4)
@@ -1485,45 +1504,101 @@ x
 # p-value = 0 
 
 
-# Does  MAWC correlate with pq split? 
-pdf("FigS1C_MAWC.pqsplit.pdf", width = 5, height = 4)
-plot(
-ggplot(MSK_Aneu.Split, aes(x= Aneu.SplitChrm, y= Aneu.WholeChrm))+
-  geom_point()+
-  ylab("Number of MAWC")+
-  xlab("Number of pq split")+
-  geom_smooth(method="lm", col="black") +
-  theme_classic()
-)
-dev.off()
-# plot.MSK.MAWC.pqSplit.pdf
-x<- cor.test(MSK_Aneu.Split$Aneu.SplitChrm, MSK_Aneu.Split$Aneu.WholeChrm)
-x$p.value
-x
-# Cor = 0.139568
-# p-value = 2.875588e-112
-# Sup. Figure 1C
 
+   ##### Fraction of Genome Altered                                 (Figure S2B) #####
+# Fraction of genome altered: is here defined as the percent of the genome (not including X & Y) that is aneuploid. 
+# take length of chromosome arm, divided by length of genome (not X or Y) to get fraction of genome per arm 
+# multiple each aneuploid chromosome by it's fraction, sum to get the total fraction of genome altered per tumor. 
+# fraction of genome based on female genome length (2X no Y), from NIH Genome Data Viewer  (GRCh38.p14)
+
+FractionofGenome<- data.frame(ChromosomeArm<- c("1p", "1q", "2p", "2q", "3p", "3q", 
+                                                "4p", "4q",  "5p", "5q",  "6p", "6q", "7p", "7q",  "8p", "8q",  "9p", "9q", 
+                                                "10p",  "10q", "11p", "11q", "12p", "12q", "13p","13q", "14p", "14q", "15p","15q", 
+                                                "16p", "16q", "17p", "17q", "18p","18q", "19p", "19q", "20p","20q",
+                                                "21p", "21q", "22p","22q", "Xp", "Xq", "Yp", "Yq"), 
+                             FractionofGenome<- c(0.0407, 0.0414, 0.0310, 0.0489, 0.0300, 0.0354, 
+                                                  0.0165, 0.0463, 0.0161, 0.0438, 0.0198, 0.0366, 0.0198, 0.0327, 0.0149, 0.0330, 0.0142, 0.0314, 
+                                                  0.0131, 0.0310, 0.0177, 0.0269, 0.0117, 0.0322, 0.0058, 0.0319, 0.0057, 0.0296, 0.0063, 0.0274, 
+                                                  0.0122, 0.0176, 0.0083, 0.0192, 0.0061, 0.0204, 0.0086, 0.0107, 0.0093, 0.0120, 
+                                                  0.0040, 0.0114, 0.0049, 0.0118, 0.0202, 0.0313, 0.0034, 0.0154))
+TCGA_FGA<- TCGA_AneuploidyNA0[, c("Sample","1p", "1q", "2p", "2q", "3p", "3q", 
+                              "4p", "4q",  "5p", "5q",  "6p", "6q", "7p", "7q",  "8p", "8q",  "9p", "9q", 
+                              "10p",  "10q", "11p", "11q", "12p", "12q","13q",  "14q", "15q", 
+                              "16p", "16q", "17p", "17q", "18p","18q", "19p", "19q", "20p","20q",
+                              "21q", "22q" )]
+TCGA_FGA[, 2:40]<- abs(TCGA_FGA[,2:40])
+
+
+# weights in the same order as the arm columns
+arms <- setdiff(names(TCGA_FGA), "Sample") # get list of chromosome arms
+w <- FractionofGenome$FractionofGenome[match(arms, FractionofGenome$ChromosomeArm)] # Matrix of chromosome arm and fraction of genome
+names(w) <- arms 
+mat <- as.matrix(TCGA_FGA[, arms])
+TCGA_FGA$FGA <- as.vector(mat %*% w) #multiplies each sample's row by the weight vector and sums it, which is the same as rowSums(sweep(mat, 2, w, "*")).
+
+TCGA_Aneu.Split$log2Ratio <- log2(TCGA_Aneu.Split$Aneu.SplitChrm/TCGA_Aneu.Split$Aneu.WholeChrm)
+TCGA_Aneu.Split<- merge(TCGA_Aneu.Split, TCGA_FGA[,c("Sample", "FGA")], by.x="Sample", by.y= "Sample" )
 
 # Does ratio pq Split/MAWC correlate with aneuploidy score? 
-pdf("FigS2B_MSK.AneuScore.ratio.pdf", width = 5, height = 4)
+pdf("FigS2B_TCGA.FGA.ratio.pdf", width = 5, height = 4)
 plot(
-ggplot(MSK_Aneu.Split, aes(x= SumAneu, y= log2(Aneu.SplitChrm/Aneu.WholeChrm)))+
-  geom_point()+ 
-  labs(x= "Total aneuploid arms", 
-       y=  "pq Split:MAWC Ratio")+ 
-  geom_smooth(method="lm", col="red") +
-  #scale_y_log10()+
-  theme_classic()
+  ggplot(TCGA_Aneu.Split, aes(x= FGA, y= log2(Aneu.SplitChrm/Aneu.WholeChrm)))+
+    geom_point()+ 
+    labs(x= "FGA", 
+         y=  "pq Split:MAWC Ratio")+ 
+    geom_smooth(method="lm", col="red") +
+    #scale_y_log10()+
+    theme_classic()
 )
 dev.off()
 # Figure S2B
-# plot.MSK.RatioSplitMAWC.TotanAneu.pdf
+# plot.TCGA.RatioSplitMAWC.TotanAneu.pdf
 # 4x4 
+TCGA_Aneu.Split$log2Ratio[is.infinite(TCGA_Aneu.Split$log2Ratio)] <- NA
+cor.test(TCGA_Aneu.Split$FGA, TCGA_Aneu.Split$log2Ratio)
+# p=1.408497e-50 , cor= -0.1908754
+
+
+
+
+### MSK FGA
+MSK_FGA<- MSK_Aneuploid[, c("SAMPLE_ID","X1p", "X1q", "X2p", "X2q", "X3p", "X3q", 
+                                  "X4p",  "X4q",  "X5p",  "X5q",  "X6p",  "X6q",  "X7p",  "X7q",  "X8p", "X8q", "X9p", "X9q", 
+                                  "X10p", "X10q", "X11p", "X11q", "X12p", "X12q", "X13q", "X14q", "X15q", 
+                                  "X16p", "X16q", "X17p", "X17q", "X18p", "X18q", "X19p", "X19q", "X20p","X20q",
+                                  "X21q", "X22q" )]
+MSK_FGA[, 2:40]<- abs(MSK_FGA[,2:40])
+
+# weights in the same order as the arm columns
+arms_raw <- setdiff(names(MSK_FGA), "SAMPLE_ID")      # "X1p", "X1q", ...
+arms     <- sub("^X", "", arms_raw)                # "1p", "1q", ...
+w <- FractionofGenome$FractionofGenome[match(arms, FractionofGenome$ChromosomeArm)] # Matrix of chromosome arm and fraction of genome
+names(w) <- arms_raw 
+mat <- as.matrix(MSK_FGA[, arms_raw])
+MSK_FGA$FGA <- as.vector(mat %*% w) #multiplies each sample's row by the weight vector and sums it, which is the same as rowSums(sweep(mat, 2, w, "*")).
+
 MSK_Aneu.Split$log2Ratio <- log2(MSK_Aneu.Split$Aneu.SplitChrm/MSK_Aneu.Split$Aneu.WholeChrm)
+MSK_Aneu.Split<- merge(MSK_Aneu.Split, MSK_FGA[,c("SAMPLE_ID", "FGA")], by.x="SAMPLE_ID", by.y= "SAMPLE_ID" )
+
+# Does ratio pq Split/MAWC correlate with aneuploidy score? 
+pdf("FigS2B_MSK.FGA.ratio.pdf", width = 5, height = 4)
+plot(
+  ggplot(MSK_Aneu.Split, aes(x= FGA, y= log2(Aneu.SplitChrm/Aneu.WholeChrm)))+
+    geom_point()+ 
+    labs(x= "FGA", 
+         y=  "pq Split:MAWC Ratio")+ 
+    geom_smooth(method="lm", col="red") +
+    #scale_y_log10()+
+    theme_classic()
+)
+dev.off()
+# Figure S2B
+# plot.MSK.FGA.RatioSplitMAWC.pdf
+# 4x4 
 MSK_Aneu.Split$log2Ratio[is.infinite(MSK_Aneu.Split$log2Ratio)] <- NA
-cor.test(MSK_Aneu.Split$SumAneu, MSK_Aneu.Split$log2Ratio)$p.value
-# p= 3.321746e-158, cor= -0.2285606
+cor.test(MSK_Aneu.Split$FGA, MSK_Aneu.Split$log2Ratio)$p.value
+# p=5.812764e-141 , cor= -0.2158915
+
 
 
 
@@ -7785,6 +7860,8 @@ colnames(MSK.SurvDiff.split.MAWC.TP53)<- c("TP53WT.pqMAWC.Diff", "TP53WT.pqNeutr
 MSK.SurvDiff.split.MAWC.TP53.2<- melt(MSK.SurvDiff.split.MAWC.TP53[,c(1,4)])
 MSK.SurvDiff.split.MAWC.TP53.2$Chromosome<- c(1,2,3,4,5,6,7,8,9,10,11,12,16,17,18,19,20, 1,2,3,4,5,6,7,8,9,10,11,12,16,17,18,19,20)
 
+pdf("FigS4E_MSK.pdf", width = 5, height = 4)
+plot(
 ggplot(MSK.SurvDiff.split.MAWC.TP53.2, aes(x=factor(Chromosome), y=value, color= variable))+
   geom_hline(yintercept=0)+ 
   geom_point(size=2)+
@@ -7792,6 +7869,8 @@ ggplot(MSK.SurvDiff.split.MAWC.TP53.2, aes(x=factor(Chromosome), y=value, color=
   labs( x = "Chromosome", 
         y = "Difference in median survival\n pq split - MAWC")+
   theme_classic()
+)
+dev.off()
 # 4x8
 # plot.TCGA.SurvDiff.TP53.pqSplitMAWC_MSK.pdf
 
@@ -8538,7 +8617,7 @@ colnames(x)<-  c( "11",  "-1-1","01", "10", "0-1", "-10","-11", "1-1",   "Chromo
 pvalue.AneuType.MSK.melt<- melt(x)
 
 
-pdf("Fig4E.pdf", width = 8, height = 8)
+pdf("Fig4E_Heatmap.pdf", width = 8, height = 8)
 plot(
 ggplot(Survival.AneuType.MSK.melt, aes(y= variable, x= Chromosome , fill= -value )) +
   geom_tile()+
@@ -8560,7 +8639,7 @@ dev.off()
 # 25,775 total samples. divide by total, then multiply by 100 to get % of samples
 Survival.AneuType.MSK.melt2<- melt(Survival.AneuType.MSK[,c(3,6,9,12,15,18,21,24,25)])
 
-pdf("Fig4E.pdf", width = 8, height = 8)
+pdf("Fig4E_frequency.pdf", width = 8, height = 8)
 plot(
 ggplot(Survival.AneuType.MSK.melt2, aes(y= variable, x= Chromosome , fill= value/257.75 )) +
   geom_tile()+
@@ -9399,7 +9478,7 @@ x<-survdiff(Surv(OS_MONTHS, OS_CENSOR=="1") ~ chrm5Split, data = splitvNeutral)
 x$pvalue
 # p = 2.718356e-15 
 
-pdf("FigS4A.pdf", width = 5, height = 4)
+pdf("FigS4C_chrm9.pdf", width = 5, height = 4)
 plot(
 survfit2(Surv(OS_MONTHS, OS_CENSOR=="1") ~ chrm9Split, 
          data = TCGA_Patient_Aneu.Split) %>% 
@@ -9415,7 +9494,7 @@ survfit2(Surv(OS_MONTHS, OS_CENSOR=="1") ~ chrm9Split,
 )
 dev.off()
 # Plot.TCGA.Survival.SplitChrm9.pdf
-# Sup. Figure 4A
+# Sup. Figure 4C
 splitvWhole<- subset(TCGA_Patient_Aneu.Split, chrm9Split %in% c("pq split", "Whole Chrm Aneuploid")) 
 survdiff(Surv(OS_MONTHS, OS_CENSOR=="1") ~ chrm9Split, data = splitvWhole)$pvalue
 # p = 0.0007478996
@@ -9424,6 +9503,32 @@ x<-survdiff(Surv(OS_MONTHS, OS_CENSOR=="1") ~ chrm9Split, data = splitvNeutral)
 x$pvalue
 # p = 3.26168e-31
 
+
+
+pdf("FigS4C_chrm5.pdf", width = 5, height = 4)
+plot(
+  survfit2(Surv(OS_MONTHS, OS_CENSOR=="1") ~ chrm5Split, 
+           data = TCGA_Patient_Aneu.Split) %>% 
+    ggsurvfit() +
+    add_confidence_interval() +
+    scale_color_manual(values=c("black", "#00BFC4", "#F8766D"))+
+    scale_fill_manual(values=c("black", "#00BFC4", "#F8766D"))+
+    labs(
+      title = "Chrm 5 split",
+      x = "Months",
+      y = "Survival probability"
+    ) 
+)
+dev.off()
+# Plot.TCGA.Survival.SplitChrm5.pdf
+# Sup. Figure 4C
+splitvWhole<- subset(TCGA_Patient_Aneu.Split, chrm5Split %in% c("pq split", "Whole Chrm Aneuploid")) 
+survdiff(Surv(OS_MONTHS, OS_CENSOR=="1") ~ chrm5Split, data = splitvWhole)$pvalue
+# p = 
+splitvNeutral<- subset(TCGA_Patient_Aneu.Split, chrm5Split %in% c("pq split", "Neutral")) 
+x<-survdiff(Surv(OS_MONTHS, OS_CENSOR=="1") ~ chrm5Split, data = splitvNeutral)
+x$pvalue
+# p = 
 
 
 
@@ -9470,7 +9575,7 @@ for (i in listofChromosomes){
 
 Survival.WholeSplit.Chrm$Chromosome<- c(1,2,3, 4,5,6, 7,8,9, 10,11,12, 16,17,18, 19,20)
 
-pdf("FigS4C.pdf", width = 5, height = 4)
+pdf("FigS4B.pdf", width = 5, height = 4)
 plot(
 ggplot(Survival.WholeSplit.Chrm, aes(x= Difference.pqSplit.Whole, y= -log2(p.value.pqSplit.Whole))) +
   geom_point()+
@@ -9486,7 +9591,7 @@ dev.off()
 # plot.TCGA.Survival.split.Whole.pvalue_PerChrm.pdf
 # Sup. Figure 4C
 
-pdf("FigS4B.pdf", width = 5, height = 4)
+pdf("FigS4A.pdf", width = 5, height = 4)
 plot(
 ggplot(Survival.WholeSplit.Chrm, aes(x= Difference.pqSplit.Neutral, y= -log2(p.value.pqSplit.Neutral))) +
   geom_point()+
@@ -9559,7 +9664,7 @@ colnames(SurvDiff.split.MAWC.TP53)<- c("TP53WT.pqMAWC.Diff", "TP53WT.pqNeutral.D
 SurvDiff.split.MAWC.TP532<- melt(SurvDiff.split.MAWC.TP53[,c(1,4)])
 SurvDiff.split.MAWC.TP532$Chromosome<- c(1,2,3,4,5,6,7,8,9,10,11,12,16,17,18,19,20, 1,2,3,4,5,6,7,8,9,10,11,12,16,17,18,19,20)
 
-pdf("FigS4E.pdf", width = 5, height = 4)
+pdf("FigS4E_TCGA.pdf", width = 5, height = 4)
 plot(
 ggplot(SurvDiff.split.MAWC.TP532, aes(x=factor(Chromosome), y=value, color= variable))+
   geom_hline(yintercept=0)+ 
@@ -10599,7 +10704,7 @@ frequency.6.Brain.melt
 
 
 
-   ##### TCGA: Survival per pq split types, per chromosomes          (Sup Fig 4H) #####
+   ##### TCGA: Survival per pq split types, per chromosomes         (Sup Fig 4H) #####
 
 TCGA_Patient_Aneu.Split$Chrm1
 
@@ -10691,7 +10796,7 @@ x<- Survival.AneuType.TCGA[,c(2,5,8,11,14,17,20,23,25)]
 colnames(x)<-  c( "11",  "-1-1","01", "10", "0-1", "-10","-11", "1-1",   "Chromosome")
 pvalue.AneuType.TCGA.melt<- melt(x)
 
-pdf("FigS4H_heatmapTCGA.pdf", width = 8, height = 8)
+pdf("FigS4F_heatmapTCGA.pdf", width = 8, height = 8)
 plot(
 ggplot(Survival.AneuType.TCGA.melt, aes(y= variable, x= Chromosome , fill= -value )) +
   geom_tile()+
@@ -10712,7 +10817,7 @@ dev.off()
 
 
 Survival.AneuType.TCGA.melt.melt2<- melt(Survival.AneuType.TCGA[,c(3,6,9,12,15,18,21,24,25)])
-pdf("FigS4H_TCGA.freq.pdf", width = 8, height = 8)
+pdf("FigS4F_TCGA.freq.pdf", width = 8, height = 8)
 plot(
 ggplot(Survival.AneuType.TCGA.melt.melt2, aes(y= variable, x= Chromosome , fill= value/104.40 )) +
   geom_tile()+
@@ -10811,6 +10916,8 @@ copynumberCHARM.TCGA<- data.frame (chromsomes= c("1p", "1q", "2p", "2q", "3p", "
 cor.test(copynumberCHARM.TCGA$CHARM, copynumberCHARM.TCGA$copyNum)
 # p= 0.0162, cor= 0.4094073
 
+pdf("FigS4H.pdf", width = 5, height = 4)
+plot(
 ggplot(copynumberCHARM.TCGA, aes(x=CHARM, y=copyNum, label = chromsomes))+
   geom_point()+ 
   #geom_text()+
@@ -10818,6 +10925,8 @@ ggplot(copynumberCHARM.TCGA, aes(x=CHARM, y=copyNum, label = chromsomes))+
   xlab("CHARM score")+
   ylab("Average pq split arm copy number") +
   theme_classic()
+)
+dev.off()
 #4x4
 # plot.CHARM.CN_TCGA.pdf
 # 
@@ -10844,7 +10953,7 @@ Arm.split.MSK2$CHARMdiff<- CHAMRdiff
 Arm.split.MSK2$CNdiff<- CNdiff
 cor.test(Arm.split.MSK2$CNdiff, log2(Arm.split.MSK2$ratioSplitWhole))
 # p= 0.01286, cor= 0.5889817
-# log2 p=0.009141,  cor= 0.6112087
+# log2 p=0.02151,  cor= 0.5522787
 
 
 pdf("Fig4J.pdf", width = 5, height = 4)
@@ -10876,14 +10985,18 @@ cor.test(Arm.split.TCGA2$CNdiff, log2(Arm.split.TCGA2$ratioSplitWhole))
 # p= 0.003669, cor= 0.6637467
 #log2: p= 0.001342, cor= 0.7120972
 
+pdf("FigS4J.pdf", width = 5, height = 4)
+plot(
 ggplot(Arm.split.TCGA2, aes(y= log2(ratioSplitWhole), x=CNdiff, label = Chromosome))+
   geom_point()+
   #geom_text()+
-  #ylim(0,2.5)+
+  xlim(0,1.9)+
   geom_smooth(method="lm", color="red")+
   xlab("Difference in mean copy number\n of p and q arms (absolute)")+
   ylab("log2(pq split:MAWC ratio)") +
   theme_classic()
+)
+dev.off()
 # plot.splitMAWCratio.DiffNC_TCGA.pdf
 
 
