@@ -8,7 +8,7 @@ To replicated figures and data analysis, download dependency files and code. Set
 
 Code
 ---
-Code folder contains current R code used to generate figures and calculate p-values. 
+Code folder contains current R code used to generate figures and calculate p-values. "pqsplit_2026.R" contains the code for the figures and p-values for the pq split manuscript. "TCGA_method2_noNAsample.R" and "TCGA_method3_noNAchrm.R" contain the code used to analyze TCGA aneuploidy data in two other ways as described in the supplementary methods. 
 
 
 Dependency
